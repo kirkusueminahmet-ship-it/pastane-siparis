@@ -206,7 +206,7 @@ var PRODUCTS = {
   "TATLI 🥮": [
     "Ev Baklava","Cevizli Baklava","Soğuk Baklava","Bülbül Yuvası",
     "Dürüm Cevizli","Burma Kadaif","Kalbur","Antepli Baklava",
-    "Şamali","Topan Kadaif","Tulumba","Güllaç"
+    "Şamali","Topan Kadaif","Tulumba","Antepli Tulumba","Güllaç"
   ],
   "DONDURMA 🍦": [
     "Sade","Kakaolu","Karamel","Damla Sakızı","Balbadem","Çilek","Tahin",
@@ -320,7 +320,7 @@ function pickDate(type){
 
 // ===== SİPARİŞ =====
 function openOrder(branch){
-  currentBranch=branch;currentItems={};cakeOrders=[];editingOrderId=null;
+  currentBranch=branch;currentItems={};cakeOrders=[];editingOrderId=null;zamanAsimiId=null;
   document.getElementById('specialInput').value='';
   document.getElementById('orderBranch').textContent=branch+' Şubesi';
   activeCategory=Object.keys(PRODUCTS)[0];
@@ -421,6 +421,28 @@ function gonderimHatasi(r){
   return 'Sheets\'e GÖNDERİLEMEDİ! İnternet bağlantısını kontrol edip tekrar deneyin.';
 }
 
+// ===== PASTACI İLE ORTAK SİTE =====
+// Sipariş ortak siteye de bırakılır. Ulaşamazsa telefonda bekletilir, sayfa açıkken veya yeniden açılınca tekrar denenir.
+var ORTAK_URL='https://pasta-ortak.kirkusueminahmet.workers.dev/siparis';
+var zamanAsimiId=null; // yanıtı gelmeyen gönderim; sipariş tekrar gönderilirse ortak sitede çift görünmesin
+function ortakKuyruk(){try{return JSON.parse(localStorage.getItem('ps_ortak'))||{}}catch(e){return {}}}
+function ortakYaz(q){try{localStorage.setItem('ps_ortak',JSON.stringify(q))}catch(e){}}
+function ortakGonder(d,id,bos){
+  var q=ortakKuyruk();
+  q[id]={orderId:id,ts:Date.now(),branch:d.branch,date:d.date,time:d.time,items:bos?{}:JSON.parse(JSON.stringify(d.items))};
+  ortakYaz(q);ortakBosalt();
+}
+function ortakBosalt(){
+  var q=ortakKuyruk();
+  Object.keys(q).forEach(function(id){
+    var ts=q[id].ts;
+    fetch(ORTAK_URL,{method:'POST',body:JSON.stringify(q[id]),keepalive:true}).then(function(r){
+      if(!r.ok&&r.status!==400)return; // 400: geçersiz kayıt, tekrar denemek işe yaramaz
+      var s=ortakKuyruk();if(s[id]&&s[id].ts===ts){delete s[id];ortakYaz(s)}
+    }).catch(function(){});
+  });
+}
+
 // ===== GÖNDER =====
 function submitOrder(){
   if(isSending)return; // çift basma engeli
@@ -440,6 +462,11 @@ function submitOrder(){
     isSending=false;
     var btn=document.querySelector('.submit-btn');
     btn.disabled=false;
+    if(r!=='error'){
+      if(zamanAsimiId&&zamanAsimiId!==d.orderId) ortakGonder(d,zamanAsimiId,true);
+      zamanAsimiId=r==='timeout'&&!d.editId?d.orderId:null;
+      ortakGonder(d,d.orderId);
+    }
     if(r!=='ok'){
       btn.textContent=d.editId?'✓ Değişiklikleri Kaydet':'✓ Siparişi Gönder';
       showToast(gonderimHatasi(r),'error',0);
@@ -534,6 +561,7 @@ function clearOrder(){
     var d={branch:currentBranch,date:selectedDate,time:fmtTime(new Date()),items:{},special:'',cakes:[],editId:editingOrderId,orderId:editingOrderId};
     sendToSheets(d).then(function(r){
       if(r!=='ok'){showToast('Sipariş silinemedi. '+gonderimHatasi(r),'error',0);return}
+      ortakGonder(d,d.orderId,true);
       // localStorage'dan da sil
       try{localStorage.removeItem('ps_last_'+currentBranch)}catch(e){}
       editingOrderId=null;
@@ -556,7 +584,11 @@ function submitWhatsApp(){
   var wa=getWa();
   var url=wa?'https://wa.me/'+wa+'?text='+encodeURIComponent(msg):'https://wa.me/?text='+encodeURIComponent(msg);
   // arka planda sheets'e de gönder
-  sendToSheets(d).then(function(r){if(r!=='ok')showToast(gonderimHatasi(r),'error',0)});
+  var ortakId=d.editId||Date.now()+'_'+currentBranch;
+  sendToSheets(d).then(function(r){
+    if(r!=='error') ortakGonder(d,ortakId);
+    if(r!=='ok')showToast(gonderimHatasi(r),'error',0);
+  });
   window.open(url,'_blank');
   showToast('WhatsApp açılıyor...');
   setTimeout(goHome,1500);
@@ -565,6 +597,8 @@ function submitWhatsApp(){
 // ===== BAŞLAT =====
 document.getElementById('homeTarih').textContent=fmtDate(new Date());
 updateConnInfo();
+ortakBosalt();
+setInterval(ortakBosalt,60000);
 // PWA kurulduysa ipucunu gizle
 if(window.matchMedia('(display-mode: standalone)').matches) document.getElementById('installHint').style.display='none';
 </script>
