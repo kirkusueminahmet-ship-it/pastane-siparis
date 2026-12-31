@@ -247,12 +247,15 @@ function getYarin(){var d=new Date();d.setDate(d.getDate()+1);return d}
 function getUrl(){return 'https://script.google.com/macros/s/AKfycbxTVRrWwAdN8XUyts1YOY60AdWbYQX_bdGNbddTvFbyqCRCJB4fSLELWG_P8T0uV4tUUA/exec'}
 function getWa(){return localStorage.getItem('ps_wa')||''}
 
-function showToast(msg,type){
+// sure: ms; 0 ise dokunulana kadar ekranda kalır
+function showToast(msg,type,sure){
   var t=document.getElementById('toast');t.textContent=msg;
   t.style.background=type==='error'?'#c0392b':'#27ae60';
+  t.style.pointerEvents=sure===0?'auto':'none';
   t.style.display='block';t.style.animation='none';t.offsetHeight;t.style.animation='fadeIn .3s';
   if(toastTimer)clearTimeout(toastTimer);
-  toastTimer=setTimeout(function(){t.style.display='none'},2500);
+  t.onclick=function(){t.style.display='none'};
+  if(sure!==0) toastTimer=setTimeout(function(){t.style.display='none'},sure||2500);
 }
 function showScreen(id){document.querySelectorAll('.screen').forEach(function(s){s.classList.remove('active')});document.getElementById(id).classList.add('active')}
 function goHome(){showScreen('homeScreen');document.getElementById('homeTarih').textContent=fmtDate(new Date());updateConnInfo()}
@@ -297,13 +300,11 @@ function testConn(){
   document.getElementById('setupStatus').textContent='⏳ Test ediliyor...';
   document.getElementById('setupStatus').className='status';
   var d={branch:'TEST',date:fmtDate(new Date()),time:fmtTime(new Date()),items:{'Test Urun':1},special:'Baglanti testi',cakes:[]};
-  var encoded=encodeURIComponent(JSON.stringify(d));
-  var img=new Image();
-  img.onload=img.onerror=function(){
-    document.getElementById('setupStatus').textContent='✅ Gönderildi! Sheets\'i kontrol edin.';
-    document.getElementById('setupStatus').className='status ok';
-  };
-  img.src=u+'?d='+encoded+'&t='+Date.now();
+  sendToSheets(d).then(function(r){
+    var ok=r==='ok';
+    document.getElementById('setupStatus').textContent=ok?'✅ Gönderildi! Sheets\'i kontrol edin.':'❌ '+gonderimHatasi(r);
+    document.getElementById('setupStatus').className=ok?'status ok':'status err';
+  });
 }
 
 // ===== TARİH =====
@@ -404,17 +405,20 @@ function buildWaMsg(d){
 
 // ===== SHEETS'E GÖNDER =====
 var isSending=false;
+// Sonuç: 'ok' = sunucuya ulaştı, 'error' = ulaşamadı, 'timeout' = yanıt gelmedi (kaydedilmiş olabilir)
+// no-cors yanıtın içeriğini okutmaz: Apps Script'in kendi içindeki hatalar burada görülemez.
 function sendToSheets(data){
   var u=getUrl();if(!u)return Promise.resolve('no_url');
   return new Promise(function(resolve){
-    var encoded=encodeURIComponent(JSON.stringify(data));
-    var img=new Image();
-    var resolved=false;
-    img.onload=img.onerror=function(){if(!resolved){resolved=true;resolve('ok')}};
-    img.src=u+'?d='+encoded+'&t='+Date.now();
-    // 10 saniye timeout
-    setTimeout(function(){if(!resolved){resolved=true;resolve('ok')}},10000);
+    var timer=setTimeout(function(){resolve('timeout')},30000);
+    fetch(u+'?d='+encodeURIComponent(JSON.stringify(data))+'&t='+Date.now(),{mode:'no-cors',cache:'no-store'})
+      .then(function(){clearTimeout(timer);resolve('ok')})
+      .catch(function(){clearTimeout(timer);resolve('error')});
   });
+}
+function gonderimHatasi(r){
+  if(r==='timeout') return 'Sheets\'ten yanıt gelmedi. Tekrar göndermeden önce tabloyu kontrol edin, kaydedilmiş olabilir.';
+  return 'Sheets\'e GÖNDERİLEMEDİ! İnternet bağlantısını kontrol edip tekrar deneyin.';
 }
 
 // ===== GÖNDER =====
@@ -436,9 +440,9 @@ function submitOrder(){
     isSending=false;
     var btn=document.querySelector('.submit-btn');
     btn.disabled=false;
-    if(r==='error'){
+    if(r!=='ok'){
       btn.textContent=d.editId?'✓ Değişiklikleri Kaydet':'✓ Siparişi Gönder';
-      showToast('Hata! İnternet bağlantısını kontrol edin','error');
+      showToast(gonderimHatasi(r),'error',0);
     }
     else{
       // Son gönderilen siparişi sakla
@@ -528,7 +532,8 @@ function clearOrder(){
   // Eğer düzenleme modundaysa, boş sipariş gönder
   if(editingOrderId){
     var d={branch:currentBranch,date:selectedDate,time:fmtTime(new Date()),items:{},special:'',cakes:[],editId:editingOrderId,orderId:editingOrderId};
-    sendToSheets(d).then(function(){
+    sendToSheets(d).then(function(r){
+      if(r!=='ok'){showToast('Sipariş silinemedi. '+gonderimHatasi(r),'error',0);return}
       // localStorage'dan da sil
       try{localStorage.removeItem('ps_last_'+currentBranch)}catch(e){}
       editingOrderId=null;
@@ -550,7 +555,8 @@ function submitWhatsApp(){
   var msg=buildWaMsg(d);
   var wa=getWa();
   var url=wa?'https://wa.me/'+wa+'?text='+encodeURIComponent(msg):'https://wa.me/?text='+encodeURIComponent(msg);
-  sendToSheets(d); // arka planda sheets'e de gönder
+  // arka planda sheets'e de gönder
+  sendToSheets(d).then(function(r){if(r!=='ok')showToast(gonderimHatasi(r),'error',0)});
   window.open(url,'_blank');
   showToast('WhatsApp açılıyor...');
   setTimeout(goHome,1500);
