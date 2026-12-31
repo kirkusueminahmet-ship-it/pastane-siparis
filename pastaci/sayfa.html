@@ -37,7 +37,7 @@ nav div{max-width:640px;margin:auto;display:flex;gap:8px}nav button{flex:1;paddi
 <nav><div><button data-a="sekme" data-v="siparis">Siparişler</button><button data-a="sekme" data-v="hesap">Hesap</button><button data-a="sekme" data-v="fiyat">Fiyatlar</button></div></nav>
 <script>
 var K=location.pathname.replace(/\/+$/,''),D=null,sekme='siparis',duz=null,form=null,fid='',mesgul=false,sayac=0;
-var ben=null;try{ben=localStorage.getItem('ortak_kim')}catch(e){}
+var ben=null;try{ben=localStorage.getItem('ortak_kim');ben={Ahmet:'Satıcı','Pastacı':'Üretici'}[ben]||ben}catch(e){}
 var $=function(i){return document.getElementById(i)};
 function e(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return'&#'+c.charCodeAt(0)+';'})}
 function tl(k){return(k/100).toLocaleString('tr-TR',{minimumFractionDigits:k%100?2:0,maximumFractionDigits:2})+' TL'}
@@ -108,7 +108,7 @@ function formCiz(){
   return h+'<div class="btns"><button class="ana" data-a="formKaydet">Kaydet</button><button data-a="formVazgec">Vazgeç</button></div></div>';
 }
 function hesap(){
-  var b=D.bakiye,h='<div class="kart"><div class="alt">'+(b<0?'Pastacıya fazla ödenen':'Pastacıya kalan borç')+'</div><div class="bakiye">'+tl(Math.abs(b))+'</div><div class="sat alt"><span>Alınan toplam '+tl(D.alinan)+'</span><span>Ödenen toplam '+tl(D.odenen)+'</span></div></div>';
+  var b=D.bakiye,h='<div class="kart"><div class="alt">'+(b<0?'Üreticiye fazla ödenen':'Üreticiye kalan borç')+'</div><div class="bakiye">'+tl(Math.abs(b))+'</div><div class="sat alt"><span>Alınan toplam '+tl(D.alinan)+'</span><span>Ödenen toplam '+tl(D.odenen)+'</span></div></div>';
   if(D.fiyatsiz)h+='<div class="uyari">Teslim edilen bazı ürünlerin fiyatı girilmemiş, borca eklenmedi. Fiyatlar bölümünden girince kendiliğinden eklenir.</div>';
   h+=form?formCiz():'<div class="btns" style="margin:0 0 12px"><button class="ana" data-a="form" data-v="odeme">Ödeme ekle</button><button data-a="form" data-v="kuru">Kuru pasta ekle</button><button data-a="form" data-v="kurabiye">Adet kurabiye ekle</button><button data-a="form" data-v="diger">Başka borç</button></div>';
   var l=D.hareketler.map(function(x){return{d:x.tarih,o:x.olusma,x:x}}).concat(D.siparisler.filter(function(s){return s.durum==='teslim'}).map(function(s){return{d:s.teslim_tarihi,o:0,s:s}}));
@@ -130,7 +130,7 @@ function ciz(){
   if(!D)return;
   $('kimBtn').textContent=ben||'Kimsiniz?';
   document.querySelectorAll('nav button').forEach(function(b){b.className=b.dataset.v===sekme?'ana':''});
-  $('ic').innerHTML=!ben?'<div class="kart"><h2 style="margin-top:0">Kim kullanıyor?</h2><p>Ödemeyi kimin girdiği belli olsun diye bir kez seçin.</p><div class="btns"><button class="ana" data-a="kim" data-v="Ahmet">Ahmet</button><button class="ana" data-a="kim" data-v="Pastacı">Pastacı</button></div></div>':sekme==='siparis'?siparisler():sekme==='hesap'?hesap():fiyatlar();
+  $('ic').innerHTML=!ben?'<div class="kart"><h2 style="margin-top:0">Kim kullanıyor?</h2><p>Ödemeyi kimin girdiği belli olsun diye bir kez seçin.</p><div class="btns"><button class="ana" data-a="kim" data-v="Satıcı">Satıcı</button><button class="ana" data-a="kim" data-v="Üretici">Üretici</button></div></div>':sekme==='siparis'?siparisler():sekme==='hesap'?hesap():fiyatlar();
 }
 var A={
   yenile:yenile,

@@ -20,7 +20,7 @@ class Hata extends Error {}
 const bugun = () => new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Istanbul" });
 const metin = (v, n) => String(v ?? "").trim().slice(0, n);
 const tarihMi = t => /^\d{4}-\d\d-\d\d$/.test(t) && !isNaN(Date.parse(t));
-const kim = v => (v === "Ahmet" || v === "Pastacı" ? v : "?");
+const kim = v => ({ "Satıcı": "Satıcı", "Üretici": "Üretici", "Ahmet": "Satıcı", "Pastacı": "Üretici" })[v] || "?"; // eski adlar da tanınır
 
 function kalemler(items) {
   const s = {};
