@@ -1,0 +1,7 @@
+name = "pasta-ortak"
+main = "worker.js"
+compatibility_date = "2026-09-01"
+[[d1_databases]]
+binding = "DB"
+database_name = "pasta-ortak"
+database_id = "a71133be-3edb-4bec-ab0f-be96b3f907b6"

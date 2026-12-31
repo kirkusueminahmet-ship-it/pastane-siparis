@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="tr"><head><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#5D4037"><meta name="robots" content="noindex">
+<title>Pasta Siparişi ve Hesap</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🎂</text></svg>">
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{font:15px/1.45 'Segoe UI',system-ui,sans-serif;background:#FFF8EE;color:#4E342E;padding-bottom:84px}
+main{max-width:640px;margin:auto;padding:12px}
+h1,h2{font-family:Georgia,serif;color:#5D4037}h1{font-size:18px}h2{font-size:16px;margin:18px 0 8px}
+header{background:#fff;border-bottom:2px solid #EFEBE9;position:sticky;top:0;z-index:5}
+header div{max-width:640px;margin:auto;padding:10px 12px;display:flex;justify-content:space-between;align-items:center;gap:8px}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer;border-radius:10px;border:2px solid #D7CCC8;background:#fff;padding:9px 14px;font-weight:600;color:#5D4037;min-height:44px}
+button.ana{background:#5D4037;border-color:#5D4037;color:#fff}button:disabled{opacity:.5}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #E65100;outline-offset:1px}
+.kart{background:#fff;border:1px solid #E5DCD8;border-radius:12px;padding:12px 14px;margin-bottom:10px}
+.sat{display:flex;justify-content:space-between;gap:10px;align-items:center;padding:4px 0}
+.sat b,.para{white-space:nowrap;font-variant-numeric:tabular-nums}
+.alt{font-size:13px;color:#7B5E54}.btns{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.toplam{background:#5D4037;color:#fff}.toplam h2{color:#fff;margin:0 0 6px}
+.uyari{background:#FFF3E0;border:1px solid #E65100;color:#8A2C06;border-radius:10px;padding:9px 12px;margin:8px 0;font-size:14px}
+.bakiye{font-size:32px;font-weight:800;font-variant-numeric:tabular-nums}
+.eksi{color:#2E7D32}.silik{opacity:.6}.silik .cz{text-decoration:line-through}
+input,select{width:100%;padding:9px 10px;border:2px solid #D7CCC8;border-radius:8px;background:#fff;font-size:16px;min-height:44px}
+label{display:block;font-size:13px;font-weight:600;margin-top:10px}.iki{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.sat input{width:110px;text-align:right}
+nav{position:fixed;bottom:0;left:0;right:0;background:#fff;border-top:2px solid #EFEBE9;padding:8px 12px calc(8px + env(safe-area-inset-bottom))}
+nav div{max-width:640px;margin:auto;display:flex;gap:8px}nav button{flex:1;padding:9px 4px}
+#msj{position:fixed;top:12px;left:12px;right:12px;margin:auto;max-width:420px;background:#c0392b;color:#fff;padding:11px 16px;border-radius:10px;font-weight:600;z-index:9;text-align:center}
+#msj.iyi{background:#2E7D32}[hidden]{display:none!important}
+</style></head><body>
+<header><div><h1>🎂 Pasta Siparişi</h1><button id="kimBtn" data-a="kimDegis"></button></div></header>
+<div id="msj" role="status" hidden></div>
+<main id="ic"><p>Yükleniyor…</p></main>
+<nav><div><button data-a="sekme" data-v="siparis">Siparişler</button><button data-a="sekme" data-v="hesap">Hesap</button><button data-a="sekme" data-v="fiyat">Fiyatlar</button></div></nav>
+<script>
+var K=location.pathname.replace(/\/+$/,''),D=null,sekme='siparis',duz=null,form=null,fid='',mesgul=false,sayac=0;
+var ben=null;try{ben=localStorage.getItem('ortak_kim')}catch(e){}
+var $=function(i){return document.getElementById(i)};
+function e(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return'&#'+c.charCodeAt(0)+';'})}
+function tl(k){return(k/100).toLocaleString('tr-TR',{minimumFractionDigits:k%100?2:0,maximumFractionDigits:2})+' TL'}
+// "1.250,50", "1250,5" ve "12.5" yazımlarını kuruşa çevirir
+function sayi(s){s=String(s).trim().replace(/\s|TL|₺/gi,'');if(s.indexOf(',')>=0)s=s.replace(/\./g,'').replace(',','.');else if(/^\d{1,3}(\.\d{3})+$/.test(s))s=s.replace(/\./g,'');return/^\d+(\.\d+)?$/.test(s)?+s:NaN}
+function kurus(s){return Math.round(sayi(s)*100)}
+function yaz(k){return k==null?'':String(k/100).replace('.',',')}
+function gun(t){var d=new Date(t+'T12:00');return d.toLocaleDateString('tr-TR',{day:'numeric',month:'long',weekday:'long'})}
+function gunAd(t){var f=Math.round((Date.parse(t)-Date.parse(D.bugun))/864e5);return(f===0?'Bugün, ':f===1?'Yarın, ':f<0?'Gecikmiş, ':'')+gun(t)}
+function msj(t,iyi){var m=$('msj');m.textContent=t;m.className=iyi?'iyi':'';m.hidden=false;clearTimeout(msj.t);msj.t=setTimeout(function(){m.hidden=true},iyi?2000:5000)}
+async function cagir(ad,v){
+  var no=++sayac,r,j;
+  try{r=await fetch(K+'/'+ad,v?{method:'POST',body:JSON.stringify(Object.assign({kim:ben},v))}:{});j=await r.json()}
+  catch(x){throw Error('Bağlantı yok. İnternetinizi kontrol edip tekrar deneyin.')}
+  if(!r.ok)throw Error(j.hata||'Olmadı, tekrar deneyin.');
+  if(no===sayac)D=j;
+}
+async function yap(ad,v,ok){
+  if(mesgul)return false;mesgul=true;
+  try{await cagir(ad,v);msj(ok||'Kaydedildi',true);return true}catch(x){msj(x.message);return false}finally{mesgul=false}
+}
+async function yenile(){
+  if(mesgul)return;
+  try{await cagir('durum');if(!duz&&!form&&!yaziyor())ciz()}catch(x){if(!D)$('ic').innerHTML='<div class="uyari">'+e(x.message)+'</div><button data-a="yenile">Tekrar dene</button>'}
+}
+function yaziyor(){var a=document.activeElement;return a&&/INPUT|SELECT/.test(a.tagName)}
+function tutar(s){var t=0,eksik=false;Object.keys(s.kalemler).forEach(function(u){var k=s.kalemler[u],f=s.durum==='teslim'?k.fiyat:D.fiyatlar[u];if(f==null)eksik=true;else t+=f*k.adet});return{t:t,eksik:eksik}}
+function sirali(o){return D.urunler.filter(function(u){return o[u]})}
+function kart(s){
+  var h='<div class="kart"><div class="sat"><b>'+e(s.sube)+'</b><span class="alt">'+(s.durum==='teslim'?'Teslim: '+gun(s.teslim_tarihi)+' ('+e(s.teslim_eden)+')':'Sipariş saati '+e(s.saat))+'</span></div>';
+  if(s.gec_degisiklik){var g=s.gec_degisiklik;h+='<div class="uyari">Şube bu siparişi teslimden sonra '+(sirali(g).length?'değiştirdi. Şubenin yeni hali: '+sirali(g).map(function(u){return g[u]+' × '+e(u)}).join(', '):'sildi')+'. Hesap değişmedi; gerekiyorsa Düzelt\'e basın.<div class="btns"><button data-a="uyariKapat" data-id="'+e(s.id)+'">Tamam, böyle kalsın</button></div></div>'}
+  if(duz===s.id){
+    D.urunler.forEach(function(u,i){h+='<div class="sat"><label for="d'+i+'" style="margin:0">'+e(u)+'</label><input id="d'+i+'" type="number" inputmode="numeric" min="0" max="999" value="'+(s.kalemler[u]?s.kalemler[u].adet:'')+'" placeholder="0"></div>'});
+    return h+'<div class="btns"><button class="ana" data-a="duzKaydet" data-id="'+e(s.id)+'">Kaydet</button><button data-a="duzVazgec">Vazgeç</button></div></div>';
+  }
+  sirali(s.kalemler).forEach(function(u){h+='<div class="sat"><span>'+e(u)+'</span><b>'+s.kalemler[u].adet+' adet</b></div>'});
+  var t=tutar(s);h+='<div class="sat alt"><span>Tutar</span><span class="para">'+(t.t?tl(t.t):'')+(t.eksik?(t.t?' + ':'')+'fiyatı girilmemiş ürün':'')+'</span></div><div class="btns">';
+  h+=s.durum==='teslim'?'<button data-a="geri" data-id="'+e(s.id)+'">Teslimi geri al</button>':'<button class="ana" data-a="teslim" data-id="'+e(s.id)+'">Teslim edildi</button>';
+  h+='<button data-a="duzelt" data-id="'+e(s.id)+'">Düzelt</button>'+(s.durum==='teslim'?'':'<button data-a="siparisSil" data-id="'+e(s.id)+'">Sil</button>');
+  return h+'</div></div>';
+}
+function siparisler(){
+  var b=D.siparisler.filter(function(s){return s.durum==='bekliyor'}),t=D.siparisler.filter(function(s){return s.durum==='teslim'}).sort(function(x,y){return y.teslim_tarihi<x.teslim_tarihi?-1:y.teslim_tarihi>x.teslim_tarihi?1:0}),h='',g={};
+  b.forEach(function(s){(g[s.tarih]=g[s.tarih]||[]).push(s)});
+  if(!b.length)h+='<div class="kart">Bekleyen sipariş yok. Şubeler sipariş girince burada görünür.</div>';
+  Object.keys(g).sort().forEach(function(d){
+    var top={};g[d].forEach(function(s){Object.keys(s.kalemler).forEach(function(u){top[u]=(top[u]||0)+s.kalemler[u].adet})});
+    h+='<h2>'+gunAd(d)+'</h2>';
+    if(g[d].length>1){h+='<div class="kart toplam"><h2>Günün toplamı</h2>';sirali(top).forEach(function(u){h+='<div class="sat"><span>'+e(u)+'</span><b>'+top[u]+' adet</b></div>'});h+='</div>'}
+    h+=g[d].map(kart).join('');
+  });
+  var uy=t.filter(function(s){return s.gec_degisiklik}),dg=t.filter(function(s){return!s.gec_degisiklik}).slice(0,20);
+  if(uy.length)h='<h2>Bakmanız gerekenler</h2>'+uy.map(kart).join('')+h;
+  if(dg.length)h+='<h2>Son teslim edilenler</h2>'+dg.map(kart).join('');
+  return h;
+}
+function formCiz(){
+  var kuru=form==='kuru',od=form==='odeme',f=D.fiyatlar[D.kuru];
+  var h='<div class="kart"><h2 style="margin-top:0">'+(od?'Ödeme ekle':kuru?'Kuru pasta ekle':'Başka borç ekle')+'</h2>';
+  if(kuru)h+='<div class="iki"><div><label for="fm">Kaç kilo</label><input id="fm" inputmode="decimal"></div><div><label for="ff">Kilo fiyatı (TL)</label><input id="ff" inputmode="decimal" value="'+yaz(f)+'"></div></div>';
+  h+='<div class="iki"><div><label for="ft">'+(kuru?'Toplam tutar (TL)':'Tutar (TL)')+'</label><input id="ft" inputmode="decimal"></div><div><label for="fd">Tarih</label><input id="fd" type="date" value="'+D.bugun+'"></div></div>';
+  h+='<label for="fa">Açıklama'+(form==='diger'?'':' (isteğe bağlı)')+'</label><input id="fa" maxlength="200" placeholder="'+(od?'Örn: nakit':kuru?'':'Örn: önceki borç')+'">';
+  return h+'<div class="btns"><button class="ana" data-a="formKaydet">Kaydet</button><button data-a="formVazgec">Vazgeç</button></div></div>';
+}
+function hesap(){
+  var b=D.bakiye,h='<div class="kart"><div class="alt">'+(b<0?'Pastacıya fazla ödenen':'Pastacıya kalan borç')+'</div><div class="bakiye">'+tl(Math.abs(b))+'</div><div class="sat alt"><span>Alınan toplam '+tl(D.alinan)+'</span><span>Ödenen toplam '+tl(D.odenen)+'</span></div></div>';
+  if(D.fiyatsiz)h+='<div class="uyari">Teslim edilen bazı ürünlerin fiyatı girilmemiş, borca eklenmedi. Fiyatlar bölümünden girince kendiliğinden eklenir.</div>';
+  h+=form?formCiz():'<div class="btns" style="margin:0 0 12px"><button class="ana" data-a="form" data-v="odeme">Ödeme ekle</button><button data-a="form" data-v="kuru">Kuru pasta ekle</button><button data-a="form" data-v="diger">Başka borç</button></div>';
+  var l=D.hareketler.map(function(x){return{d:x.tarih,o:x.olusma,x:x}}).concat(D.siparisler.filter(function(s){return s.durum==='teslim'}).map(function(s){return{d:s.teslim_tarihi,o:0,s:s}}));
+  l.sort(function(p,q){return p.d<q.d?1:p.d>q.d?-1:q.o-p.o});
+  h+='<h2>Hesap hareketleri</h2>';if(!l.length)h+='<div class="kart">Henüz hareket yok. Teslim edilen siparişler ve ödemeler burada sıralanır.</div>';
+  l.forEach(function(p){
+    if(p.s){var t=tutar(p.s);h+='<div class="kart"><div class="sat"><span>'+e(p.s.sube)+' teslimatı</span><b>'+(t.eksik&&!t.t?'fiyat bekliyor':tl(t.t))+'</b></div><div class="alt">'+gun(p.d)+' · '+sirali(p.s.kalemler).map(function(u){return p.s.kalemler[u].adet+' × '+e(u)}).join(', ')+'</div></div>';return}
+    var x=p.x,ad=x.tur==='odeme'?'Ödeme':x.tur==='kuru'?'Kuru pasta'+(x.miktar?' '+String(x.miktar).replace('.',',')+' kg':''):'Başka borç';
+    h+='<div class="kart'+(x.silen?' silik':'')+'"><div class="sat cz"><span>'+ad+'</span><b class="'+(x.tur==='odeme'?'eksi':'')+'">'+(x.tur==='odeme'?'−':'')+tl(x.tutar)+'</b></div><div class="sat"><span class="alt">'+gun(x.tarih)+' · '+e(x.giren)+' girdi'+(x.aciklama?' · '+e(x.aciklama):'')+(x.silen?' · '+e(x.silen)+' sildi':'')+'</span>'+(x.silen?'':'<button data-a="hareketSil" data-id="'+e(x.id)+'">Sil</button>')+'</div></div>';
+  });
+  return h;
+}
+function fiyatlar(){
+  var h='<div class="kart"><p class="alt">Yeni fiyat, bundan sonra teslim edilenlere uygulanır. Eski teslimatların tutarı değişmez.</p>';
+  D.urunler.concat(D.kuru).forEach(function(u,i){h+='<div class="sat"><label for="p'+i+'" style="margin:0">'+e(u)+'</label><input id="p'+i+'" data-u="'+e(u)+'" inputmode="decimal" placeholder="TL" value="'+yaz(D.fiyatlar[u])+'"></div>'});
+  return h+'<div class="btns"><button class="ana" data-a="fiyatKaydet">Fiyatları kaydet</button></div></div>';
+}
+function ciz(){
+  if(!D)return;
+  $('kimBtn').textContent=ben||'Kimsiniz?';
+  document.querySelectorAll('nav button').forEach(function(b){b.className=b.dataset.v===sekme?'ana':''});
+  $('ic').innerHTML=!ben?'<div class="kart"><h2 style="margin-top:0">Kim kullanıyor?</h2><p>Ödemeyi kimin girdiği belli olsun diye bir kez seçin.</p><div class="btns"><button class="ana" data-a="kim" data-v="Ahmet">Ahmet</button><button class="ana" data-a="kim" data-v="Pastacı">Pastacı</button></div></div>':sekme==='siparis'?siparisler():sekme==='hesap'?hesap():fiyatlar();
+}
+var A={
+  yenile:yenile,
+  sekme:function(b){sekme=b.dataset.v;duz=form=null;ciz();scrollTo(0,0);yenile()},
+  kim:function(b){ben=b.dataset.v;try{localStorage.setItem('ortak_kim',ben)}catch(x){}ciz()},
+  kimDegis:function(){ben=null;duz=form=null;ciz()},
+  teslim:async function(b){await yap('teslim',{id:b.dataset.id},'Teslim edildi, borca eklendi');ciz()},
+  geri:async function(b){if(confirm('Teslim geri alınsın mı? Tutarı borçtan düşer.')){await yap('geri',{id:b.dataset.id},'Geri alındı');ciz()}},
+  siparisSil:async function(b){if(confirm('Bu sipariş listeden silinsin mi?')){await yap('siparisSil',{id:b.dataset.id},'Silindi');ciz()}},
+  uyariKapat:async function(b){await yap('uyariKapat',{id:b.dataset.id},'Tamam');ciz()},
+  duzelt:function(b){duz=b.dataset.id;ciz()},
+  duzVazgec:function(){duz=null;ciz()},
+  duzKaydet:async function(b){var o={};D.urunler.forEach(function(u,i){o[u]=+$('d'+i).value||0});if(await yap('duzelt',{id:b.dataset.id,items:o})){duz=null;ciz()}},
+  form:function(b){form=b.dataset.v;fid=Date.now()+'_'+Math.random().toString(36).slice(2);ciz()},
+  formVazgec:function(){form=null;ciz()},
+  formKaydet:async function(){
+    var t=kurus($('ft').value);if(!(t>0))return msj('Tutarı rakamla yazın');
+    if(form==='diger'&&!$('fa').value.trim())return msj('Açıklama yazın');
+    if(await yap('hareket',{id:fid,tur:form,tarih:$('fd').value,aciklama:$('fa').value,tutar:t,miktar:form==='kuru'?sayi($('fm').value):null})){form=null;ciz()}
+  },
+  hareketSil:async function(b){if(confirm('Bu kayıt silinsin mi? Bakiyeden çıkar, listede üstü çizili kalır.')){await yap('hareketSil',{id:b.dataset.id},'Silindi');ciz()}},
+  fiyatKaydet:async function(){
+    var l=[],hata='';document.querySelectorAll('input[data-u]').forEach(function(i){if(!i.value.trim())return;var k=kurus(i.value),u=i.dataset.u;if(!(k>0))hata=u;else if(k!==D.fiyatlar[u])l.push([u,k])});
+    if(hata)return msj(hata+' fiyatını rakamla yazın');if(!l.length)return msj('Değişen fiyat yok',true);
+    for(var i=0;i<l.length;i++)if(!await yap('fiyat',{urun:l[i][0],kurus:l[i][1]},'Fiyatlar kaydedildi'))return;
+    ciz();
+  }
+};
+document.addEventListener('click',function(ev){var b=ev.target.closest('[data-a]');if(b)A[b.dataset.a](b)});
+document.addEventListener('input',function(ev){if(/^f[mf]$/.test(ev.target.id)){var t=sayi($('fm').value)*kurus($('ff').value);if(t>0)$('ft').value=yaz(Math.round(t))}});
+document.addEventListener('visibilitychange',function(){if(!document.hidden)yenile()});
+setInterval(function(){if(!document.hidden)yenile()},30000);
+yenile();
+</script></body></html>

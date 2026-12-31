@@ -1,0 +1,169 @@
+// Pastacı ile ortak sipariş ve bakiye sitesi (Cloudflare Worker + D1).
+// ANAHTAR (gizli adres parçası) kodda değil, Worker ayarlarında durur. Tutarlar kuruş olarak saklanır.
+import SAYFA from "./sayfa.html";
+
+const URUNLER = [
+  "8 Kşl Çikolatalı", "6 Kşl Çikolatalı", "4 Kşl Çikolatalı",
+  "8 Kşl Klasik Beyaz", "6 Kşl Klasik Beyaz", "4 Kşl Klasik Beyaz",
+  "Adet Çikolatalı", "Adet Muzlu-Çikolatalı", "Adet Beyaz", "Adet Meyvali",
+  "Ekler Büyük", "Ekler Küçük", "Tulumba", "Antepli Tulumba"
+];
+const KURU = "Kuru Pasta (kg)";
+const SUBELER = ["Koçarlı", "İncirliova"];
+const KAYNAK = "https://kirkusueminahmet-ship-it.github.io";
+
+const json = (v, status = 200, h = {}) => new Response(JSON.stringify(v), {
+  status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", ...h }
+});
+class Hata extends Error {}
+const bugun = () => new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Istanbul" });
+const metin = (v, n) => String(v ?? "").trim().slice(0, n);
+const tarihMi = t => /^\d{4}-\d\d-\d\d$/.test(t) && !isNaN(Date.parse(t));
+const kim = v => (v === "Ahmet" || v === "Pastacı" ? v : "?");
+
+function kalemler(items) {
+  const s = {};
+  for (const u of URUNLER) {
+    const n = Number(items?.[u]);
+    if (Number.isInteger(n) && n > 0 && n <= 999) s[u] = n;
+  }
+  return s;
+}
+const ayni = (a, b) => URUNLER.every(u => (a[u] || 0) === (b[u] || 0));
+
+async function govde(req) {
+  const t = await req.text();
+  if (t.length > 20000) throw new Hata("Çok büyük istek");
+  try { return JSON.parse(t) || {}; } catch { throw new Hata("Geçersiz istek"); }
+}
+
+// Şube sayfasından gelen sipariş. Aynı id tekrar gelirse günceller, eski tarihli kopyayı yok sayar.
+async function siparisAl(db, d) {
+  const id = metin(d.orderId, 60), ts = Number(d.ts);
+  const p = /^(\d\d)\.(\d\d)\.(\d{4})$/.exec(d.date || "");
+  const tarih = p ? `${p[3]}-${p[2]}-${p[1]}` : "";
+  if (!id || !SUBELER.includes(d.branch) || !tarihMi(tarih) || !Number.isSafeInteger(ts) || ts <= 0 || ts > Date.now() + 864e5)
+    throw new Hata("Geçersiz sipariş");
+  const yeni = kalemler(d.items);
+  const eski = await db.prepare("SELECT * FROM siparis WHERE id=?").bind(id).first();
+  if (eski && eski.ts >= ts) return;
+  if (eski?.durum === "teslim") {
+    // Teslim edilmiş siparişin borcu kendiliğinden değişmez; sitede uyarı olarak görünür.
+    const r = await db.prepare("SELECT urun, adet FROM kalem WHERE siparis_id=?").bind(id).all();
+    const simdi = Object.fromEntries(r.results.map(k => [k.urun, k.adet]));
+    await db.prepare("UPDATE siparis SET ts=?, gec_degisiklik=? WHERE id=?")
+      .bind(ts, ayni(simdi, yeni) ? null : JSON.stringify(yeni), id).run();
+    return;
+  }
+  // Boş (silinmiş) sipariş "iptal" olarak kalır ki geç gelen eski kopya onu geri getirmesin.
+  const durum = Object.keys(yeni).length ? "bekliyor" : "iptal";
+  if (!eski && durum === "iptal") return;
+  await db.batch([
+    db.prepare("INSERT INTO siparis (id,sube,tarih,saat,durum,ts) VALUES (?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET tarih=excluded.tarih, saat=excluded.saat, durum=excluded.durum, ts=excluded.ts")
+      .bind(id, d.branch, tarih, metin(d.time, 5), durum, ts),
+    db.prepare("DELETE FROM kalem WHERE siparis_id=?").bind(id),
+    ...Object.entries(yeni).map(([u, n]) => db.prepare("INSERT INTO kalem (siparis_id,urun,adet) VALUES (?,?,?)").bind(id, u, n))
+  ]);
+}
+
+async function durum(db) {
+  const [s, k, f, h, t1, t2] = await db.batch([
+    db.prepare("SELECT * FROM siparis WHERE durum='bekliyor' OR (durum='teslim' AND id IN (SELECT id FROM siparis WHERE durum='teslim' ORDER BY teslim_tarihi DESC, ts DESC LIMIT 200)) ORDER BY tarih, sube, ts"),
+    db.prepare("SELECT k.* FROM kalem k JOIN siparis s ON s.id=k.siparis_id WHERE s.durum='bekliyor' OR (s.durum='teslim' AND s.id IN (SELECT id FROM siparis WHERE durum='teslim' ORDER BY teslim_tarihi DESC, ts DESC LIMIT 200))"),
+    db.prepare("SELECT * FROM fiyat"),
+    db.prepare("SELECT * FROM hareket ORDER BY tarih DESC, olusma DESC LIMIT 300"),
+    db.prepare("SELECT COALESCE(SUM(k.adet*k.fiyat),0) borc, COUNT(*)-COUNT(k.fiyat) eksik FROM kalem k JOIN siparis s ON s.id=k.siparis_id WHERE s.durum='teslim'"),
+    db.prepare("SELECT COALESCE(SUM(CASE WHEN tur='odeme' THEN 0 ELSE tutar END),0) ek, COALESCE(SUM(CASE WHEN tur='odeme' THEN tutar ELSE 0 END),0) odenen FROM hareket WHERE silen IS NULL")
+  ]);
+  const by = {};
+  for (const x of k.results) (by[x.siparis_id] ||= {})[x.urun] = { adet: x.adet, fiyat: x.fiyat };
+  const a = t1.results[0], b = t2.results[0];
+  return {
+    bugun: bugun(), urunler: URUNLER, kuru: KURU,
+    fiyatlar: Object.fromEntries(f.results.map(x => [x.urun, x.kurus])),
+    siparisler: s.results.map(x => ({ ...x, ts: undefined, gec_degisiklik: x.gec_degisiklik ? JSON.parse(x.gec_degisiklik) : null, kalemler: by[x.id] || {} })),
+    hareketler: h.results,
+    alinan: a.borc + b.ek, odenen: b.odenen, bakiye: a.borc + b.ek - b.odenen, fiyatsiz: a.eksik
+  };
+}
+
+const islemler = {
+  async teslim(db, d) {
+    await db.batch([
+      db.prepare("UPDATE kalem SET fiyat=(SELECT kurus FROM fiyat f WHERE f.urun=kalem.urun) WHERE siparis_id=(SELECT id FROM siparis WHERE id=? AND durum='bekliyor')").bind(d.id),
+      db.prepare("UPDATE siparis SET durum='teslim', teslim_tarihi=?, teslim_eden=? WHERE id=? AND durum='bekliyor'").bind(bugun(), kim(d.kim), d.id)
+    ]);
+  },
+  async geri(db, d) {
+    await db.batch([
+      db.prepare("UPDATE kalem SET fiyat=NULL WHERE siparis_id=(SELECT id FROM siparis WHERE id=? AND durum='teslim')").bind(d.id),
+      db.prepare("UPDATE siparis SET durum='bekliyor', teslim_tarihi=NULL, teslim_eden=NULL, gec_degisiklik=NULL WHERE id=? AND durum='teslim'").bind(d.id)
+    ]);
+  },
+  async duzelt(db, d) {
+    const s = await db.prepare("SELECT durum FROM siparis WHERE id=? AND durum<>'iptal'").bind(d.id).first();
+    if (!s) throw new Hata("Sipariş bulunamadı");
+    const yeni = kalemler(d.items), adlar = Object.keys(yeni);
+    if (!adlar.length) throw new Hata("En az bir ürün kalmalı");
+    const fiyat = s.durum === "teslim" ? "(SELECT kurus FROM fiyat WHERE urun=?2)" : "NULL";
+    await db.batch([
+      db.prepare(`DELETE FROM kalem WHERE siparis_id=? AND urun NOT IN (${adlar.map(() => "?").join(",")})`).bind(d.id, ...adlar),
+      ...adlar.map(u => db.prepare(`INSERT INTO kalem (siparis_id,urun,adet,fiyat) VALUES (?1,?2,?3,${fiyat}) ON CONFLICT(siparis_id,urun) DO UPDATE SET adet=excluded.adet`).bind(d.id, u, yeni[u])),
+      db.prepare("UPDATE siparis SET gec_degisiklik=NULL WHERE id=?").bind(d.id)
+    ]);
+  },
+  async uyariKapat(db, d) { await db.prepare("UPDATE siparis SET gec_degisiklik=NULL WHERE id=?").bind(d.id).run(); },
+  async siparisSil(db, d) { await db.prepare("UPDATE siparis SET durum='iptal' WHERE id=? AND durum='bekliyor'").bind(d.id).run(); },
+  async fiyat(db, d) {
+    if (![...URUNLER, KURU].includes(d.urun)) throw new Hata("Ürün bulunamadı");
+    if (!Number.isInteger(d.kurus) || d.kurus <= 0 || d.kurus > 1e8) throw new Hata("Geçersiz fiyat");
+    await db.batch([
+      db.prepare("INSERT INTO fiyat VALUES (?,?) ON CONFLICT(urun) DO UPDATE SET kurus=excluded.kurus").bind(d.urun, d.kurus),
+      // Fiyatı girilmeden teslim edilmiş olanları tamamla; fiyatı belli olanlara dokunma.
+      db.prepare("UPDATE kalem SET fiyat=? WHERE urun=? AND fiyat IS NULL AND siparis_id IN (SELECT id FROM siparis WHERE durum='teslim')").bind(d.kurus, d.urun)
+    ]);
+  },
+  async hareket(db, d) {
+    if (!["odeme", "kuru", "diger"].includes(d.tur) || !tarihMi(d.tarih)) throw new Hata("Geçersiz kayıt");
+    if (!Number.isInteger(d.tutar) || d.tutar <= 0 || d.tutar > 1e10) throw new Hata("Tutar yazın");
+    const id = metin(d.id, 60); if (!id) throw new Hata("Geçersiz kayıt");
+    const m = Number(d.miktar);
+    await db.prepare("INSERT OR IGNORE INTO hareket (id,tur,tarih,aciklama,miktar,tutar,giren,olusma) VALUES (?,?,?,?,?,?,?,?)")
+      .bind(id, d.tur, d.tarih, metin(d.aciklama, 200), m > 0 && m < 1e5 ? m : null, d.tutar, kim(d.kim), Date.now()).run();
+  },
+  // Kayıt tamamen silinmez, üstü çizili görünür; böylece iki taraf da ne olduğunu görür.
+  async hareketSil(db, d) { await db.prepare("UPDATE hareket SET silen=? WHERE id=? AND silen IS NULL").bind(kim(d.kim), d.id).run(); }
+};
+
+export default {
+  async fetch(req, env) {
+    const yol = new URL(req.url).pathname;
+    const cors = { "access-control-allow-origin": KAYNAK, "access-control-allow-headers": "content-type", "access-control-max-age": "86400" };
+    const disari = yol === "/siparis";
+    try {
+      // Şube sayfasının kullandığı kapı: yalnızca sipariş bırakır, hiçbir şey okuyamaz.
+      if (disari) {
+        if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: cors });
+        if (req.method !== "POST") return json({ hata: "Yok" }, 404);
+        await siparisAl(env.DB, await govde(req));
+        return json({ ok: true }, 200, cors);
+      }
+      const kok = "/" + env.ANAHTAR;
+      if (!env.ANAHTAR || (yol !== kok && !yol.startsWith(kok + "/"))) return new Response("Bulunamadı", { status: 404 });
+      if (yol === kok) return new Response(SAYFA, {
+        headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "referrer-policy": "no-referrer", "x-robots-tag": "noindex", "x-frame-options": "DENY" }
+      });
+      const ad = yol.slice(kok.length + 1);
+      if (ad === "durum") return json(await durum(env.DB));
+      if (req.method !== "POST" || !Object.hasOwn(islemler, ad)) return json({ hata: "Yok" }, 404);
+      const d = await govde(req);
+      if (d.id !== undefined && typeof d.id !== "string") throw new Hata("Geçersiz istek");
+      await islemler[ad](env.DB, d);
+      return json(await durum(env.DB));
+    } catch (e) {
+      const bizden = e instanceof Hata;
+      if (!bizden) console.error(e);
+      return json({ hata: bizden ? e.message : "Sunucu hatası" }, bizden ? 400 : 500, disari ? cors : {});
+    }
+  }
+};
