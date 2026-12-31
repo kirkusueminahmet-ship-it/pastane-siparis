@@ -8,6 +8,7 @@ const URUNLER = [
   "Adet Çikolatalı", "Adet Muzlu-Çikolatalı", "Adet Beyaz", "Adet Meyvali",
   "Ekler Büyük", "Ekler Küçük", "Tulumba", "Antepli Tulumba"
 ];
+const KILOLU = ["Tulumba", "Antepli Tulumba"]; // kiloyla alınır, küsuratlı olabilir
 const KURU = "Kuru Pasta (kg)", KURABIYE = "Adet Kurabiye"; // elle girilenler
 const SUBELER = ["Koçarlı", "İncirliova"];
 const KAYNAK = "https://kirkusueminahmet-ship-it.github.io";
@@ -24,8 +25,8 @@ const kim = v => (v === "Ahmet" || v === "Pastacı" ? v : "?");
 function kalemler(items) {
   const s = {};
   for (const u of URUNLER) {
-    const n = Number(items?.[u]);
-    if (Number.isInteger(n) && n > 0 && n <= 999) s[u] = n;
+    const kg = KILOLU.includes(u), n = kg ? Math.round(Number(items?.[u]) * 1000) / 1000 : Number(items?.[u]);
+    if ((kg || Number.isInteger(n)) && n > 0 && n <= 999) s[u] = n;
   }
   return s;
 }
@@ -72,14 +73,14 @@ async function durum(db) {
     db.prepare("SELECT k.* FROM kalem k JOIN siparis s ON s.id=k.siparis_id WHERE s.durum='bekliyor' OR (s.durum='teslim' AND s.id IN (SELECT id FROM siparis WHERE durum='teslim' ORDER BY teslim_tarihi DESC, ts DESC LIMIT 200))"),
     db.prepare("SELECT * FROM fiyat"),
     db.prepare("SELECT * FROM hareket ORDER BY tarih DESC, olusma DESC LIMIT 300"),
-    db.prepare("SELECT COALESCE(SUM(k.adet*k.fiyat),0) borc, COUNT(*)-COUNT(k.fiyat) eksik FROM kalem k JOIN siparis s ON s.id=k.siparis_id WHERE s.durum='teslim'"),
+    db.prepare("SELECT COALESCE(SUM(CAST(ROUND(k.adet*k.fiyat) AS INTEGER)),0) borc, COUNT(*)-COUNT(k.fiyat) eksik FROM kalem k JOIN siparis s ON s.id=k.siparis_id WHERE s.durum='teslim'"),
     db.prepare("SELECT COALESCE(SUM(CASE WHEN tur='odeme' THEN 0 ELSE tutar END),0) ek, COALESCE(SUM(CASE WHEN tur='odeme' THEN tutar ELSE 0 END),0) odenen FROM hareket WHERE silen IS NULL")
   ]);
   const by = {};
   for (const x of k.results) (by[x.siparis_id] ||= {})[x.urun] = { adet: x.adet, fiyat: x.fiyat };
   const a = t1.results[0], b = t2.results[0];
   return {
-    bugun: bugun(), urunler: URUNLER, kuru: KURU, kurabiye: KURABIYE,
+    bugun: bugun(), urunler: URUNLER, kuru: KURU, kurabiye: KURABIYE, kilolu: KILOLU,
     fiyatlar: Object.fromEntries(f.results.map(x => [x.urun, x.kurus])),
     siparisler: s.results.map(x => ({ ...x, ts: undefined, gec_degisiklik: x.gec_degisiklik ? JSON.parse(x.gec_degisiklik) : null, kalemler: by[x.id] || {} })),
     hareketler: h.results,

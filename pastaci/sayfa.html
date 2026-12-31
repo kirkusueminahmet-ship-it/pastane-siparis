@@ -43,6 +43,11 @@ function e(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return'
 function tl(k){return(k/100).toLocaleString('tr-TR',{minimumFractionDigits:k%100?2:0,maximumFractionDigits:2})+' TL'}
 // "1.250,50", "1250,5" ve "12.5" yazımlarını kuruşa çevirir
 function sayi(s){s=String(s).trim().replace(/\s|TL|₺/gi,'');if(s.indexOf(',')>=0)s=s.replace(/\./g,'').replace(',','.');else if(/^\d{1,3}(\.\d{3})+$/.test(s))s=s.replace(/\./g,'');return/^\d+(\.\d+)?$/.test(s)?+s:NaN}
+// Miktarda nokta da virgül de küsurattır: 2.350 = 2,35 kg
+function miktar(s){s=String(s).trim().replace(',','.');return/^\d+(\.\d+)?$/.test(s)?+s:NaN}
+function kg(u){return D.kilolu.indexOf(u)>=0}
+function mk(n){return String(Math.round(n*1000)/1000).replace('.',',')}
+function say(u,n){return mk(n)+(kg(u)?' kg ':' × ')+e(u)}
 function kurus(s){return Math.round(sayi(s)*100)}
 function yaz(k){return k==null?'':String(k/100).replace('.',',')}
 function gun(t){var d=new Date(t+'T12:00');return d.toLocaleDateString('tr-TR',{day:'numeric',month:'long',weekday:'long'})}
@@ -64,16 +69,16 @@ async function yenile(){
   try{await cagir('durum');if(!duz&&!form&&!yaziyor())ciz()}catch(x){if(!D)$('ic').innerHTML='<div class="uyari">'+e(x.message)+'</div><button data-a="yenile">Tekrar dene</button>'}
 }
 function yaziyor(){var a=document.activeElement;return a&&/INPUT|SELECT/.test(a.tagName)}
-function tutar(s){var t=0,eksik=false;Object.keys(s.kalemler).forEach(function(u){var k=s.kalemler[u],f=s.durum==='teslim'?k.fiyat:D.fiyatlar[u];if(f==null)eksik=true;else t+=f*k.adet});return{t:t,eksik:eksik}}
+function tutar(s){var t=0,eksik=false;Object.keys(s.kalemler).forEach(function(u){var k=s.kalemler[u],f=s.durum==='teslim'?k.fiyat:D.fiyatlar[u];if(f==null)eksik=true;else t+=Math.round(f*k.adet)});return{t:t,eksik:eksik}}
 function sirali(o){return D.urunler.filter(function(u){return o[u]})}
 function kart(s){
   var h='<div class="kart"><div class="sat"><b>'+e(s.sube)+'</b><span class="alt">'+(s.durum==='teslim'?'Teslim: '+gun(s.teslim_tarihi)+' ('+e(s.teslim_eden)+')':'Sipariş saati '+e(s.saat))+'</span></div>';
-  if(s.gec_degisiklik){var g=s.gec_degisiklik;h+='<div class="uyari">Şube bu siparişi teslimden sonra '+(sirali(g).length?'değiştirdi. Şubenin yeni hali: '+sirali(g).map(function(u){return g[u]+' × '+e(u)}).join(', '):'sildi')+'. Hesap değişmedi; gerekiyorsa Düzelt\'e basın.<div class="btns"><button data-a="uyariKapat" data-id="'+e(s.id)+'">Tamam, böyle kalsın</button></div></div>'}
+  if(s.gec_degisiklik){var g=s.gec_degisiklik;h+='<div class="uyari">Şube bu siparişi teslimden sonra '+(sirali(g).length?'değiştirdi. Şubenin yeni hali: '+sirali(g).map(function(u){return say(u,g[u])}).join(', '):'sildi')+'. Hesap değişmedi; gerekiyorsa Düzelt\'e basın.<div class="btns"><button data-a="uyariKapat" data-id="'+e(s.id)+'">Tamam, böyle kalsın</button></div></div>'}
   if(duz===s.id){
-    D.urunler.forEach(function(u,i){h+='<div class="sat"><label for="d'+i+'" style="margin:0">'+e(u)+'</label><input id="d'+i+'" type="number" inputmode="numeric" min="0" max="999" value="'+(s.kalemler[u]?s.kalemler[u].adet:'')+'" placeholder="0"></div>'});
+    D.urunler.forEach(function(u,i){h+='<div class="sat"><label for="d'+i+'" style="margin:0">'+e(u)+(kg(u)?' (kg)':'')+'</label><input id="d'+i+'" inputmode="'+(kg(u)?'decimal':'numeric')+'" value="'+(s.kalemler[u]?mk(s.kalemler[u].adet):'')+'" placeholder="0"></div>'});
     return h+'<div class="btns"><button class="ana" data-a="duzKaydet" data-id="'+e(s.id)+'">Kaydet</button><button data-a="duzVazgec">Vazgeç</button></div></div>';
   }
-  sirali(s.kalemler).forEach(function(u){h+='<div class="sat"><span>'+e(u)+'</span><b>'+s.kalemler[u].adet+' adet</b></div>'});
+  sirali(s.kalemler).forEach(function(u){h+='<div class="sat"><span>'+e(u)+'</span><b>'+mk(s.kalemler[u].adet)+(kg(u)?' kg':' adet')+'</b></div>'});
   var t=tutar(s);h+='<div class="sat alt"><span>Tutar</span><span class="para">'+(t.t?tl(t.t):'')+(t.eksik?(t.t?' + ':'')+'fiyatı girilmemiş ürün':'')+'</span></div><div class="btns">';
   h+=s.durum==='teslim'?'<button data-a="geri" data-id="'+e(s.id)+'">Teslimi geri al</button>':'<button class="ana" data-a="teslim" data-id="'+e(s.id)+'">Teslim edildi</button>';
   h+='<button data-a="duzelt" data-id="'+e(s.id)+'">Düzelt</button>'+(s.durum==='teslim'?'':'<button data-a="siparisSil" data-id="'+e(s.id)+'">Sil</button>');
@@ -86,7 +91,7 @@ function siparisler(){
   Object.keys(g).sort().forEach(function(d){
     var top={};g[d].forEach(function(s){Object.keys(s.kalemler).forEach(function(u){top[u]=(top[u]||0)+s.kalemler[u].adet})});
     h+='<h2>'+gunAd(d)+'</h2>';
-    if(g[d].length>1){h+='<div class="kart toplam"><h2>Günün toplamı</h2>';sirali(top).forEach(function(u){h+='<div class="sat"><span>'+e(u)+'</span><b>'+top[u]+' adet</b></div>'});h+='</div>'}
+    if(g[d].length>1){h+='<div class="kart toplam"><h2>Günün toplamı</h2>';sirali(top).forEach(function(u){h+='<div class="sat"><span>'+e(u)+'</span><b>'+mk(top[u])+(kg(u)?' kg':' adet')+'</b></div>'});h+='</div>'}
     h+=g[d].map(kart).join('');
   });
   var uy=t.filter(function(s){return s.gec_degisiklik}),dg=t.filter(function(s){return!s.gec_degisiklik}).slice(0,20);
@@ -110,7 +115,7 @@ function hesap(){
   l.sort(function(p,q){return p.d<q.d?1:p.d>q.d?-1:q.o-p.o});
   h+='<h2>Hesap hareketleri</h2>';if(!l.length)h+='<div class="kart">Henüz hareket yok. Teslim edilen siparişler ve ödemeler burada sıralanır.</div>';
   l.forEach(function(p){
-    if(p.s){var t=tutar(p.s);h+='<div class="kart"><div class="sat"><span>'+e(p.s.sube)+' teslimatı</span><b>'+(t.eksik&&!t.t?'fiyat bekliyor':tl(t.t))+'</b></div><div class="alt">'+gun(p.d)+' · '+sirali(p.s.kalemler).map(function(u){return p.s.kalemler[u].adet+' × '+e(u)}).join(', ')+'</div></div>';return}
+    if(p.s){var t=tutar(p.s);h+='<div class="kart"><div class="sat"><span>'+e(p.s.sube)+' teslimatı</span><b>'+(t.eksik&&!t.t?'fiyat bekliyor':tl(t.t))+'</b></div><div class="alt">'+gun(p.d)+' · '+sirali(p.s.kalemler).map(function(u){return say(u,p.s.kalemler[u].adet)}).join(', ')+'</div></div>';return}
     var x=p.x,ad=x.tur==='odeme'?'Ödeme':x.tur==='kurabiye'?'Adet kurabiye'+(x.miktar?' ('+String(x.miktar).replace('.',',')+' adet)':''):x.tur==='kuru'?'Kuru pasta'+(x.miktar?' '+String(x.miktar).replace('.',',')+' kg':''):'Başka borç';
     h+='<div class="kart'+(x.silen?' silik':'')+'"><div class="sat cz"><span>'+ad+'</span><b class="'+(x.tur==='odeme'?'eksi':'')+'">'+(x.tur==='odeme'?'−':'')+tl(x.tutar)+'</b></div><div class="sat"><span class="alt">'+gun(x.tarih)+' · '+e(x.giren)+' girdi'+(x.aciklama?' · '+e(x.aciklama):'')+(x.silen?' · '+e(x.silen)+' sildi':'')+'</span>'+(x.silen?'':'<button data-a="hareketSil" data-id="'+e(x.id)+'">Sil</button>')+'</div></div>';
   });
@@ -118,7 +123,7 @@ function hesap(){
 }
 function fiyatlar(){
   var h='<div class="kart"><p class="alt">Yeni fiyat, bundan sonra teslim edilenlere uygulanır. Eski teslimatların tutarı değişmez.</p>';
-  D.urunler.concat(D.kuru,D.kurabiye).forEach(function(u,i){h+='<div class="sat"><label for="p'+i+'" style="margin:0">'+e(u)+'</label><input id="p'+i+'" data-u="'+e(u)+'" inputmode="decimal" placeholder="TL" value="'+yaz(D.fiyatlar[u])+'"></div>'});
+  D.urunler.concat(D.kuru,D.kurabiye).forEach(function(u,i){h+='<div class="sat"><label for="p'+i+'" style="margin:0">'+e(u)+(kg(u)?' (kg)':'')+'</label><input id="p'+i+'" data-u="'+e(u)+'" inputmode="decimal" placeholder="TL" value="'+yaz(D.fiyatlar[u])+'"></div>'});
   return h+'<div class="btns"><button class="ana" data-a="fiyatKaydet">Fiyatları kaydet</button></div></div>';
 }
 function ciz(){
@@ -138,13 +143,13 @@ var A={
   uyariKapat:async function(b){await yap('uyariKapat',{id:b.dataset.id},'Tamam');ciz()},
   duzelt:function(b){duz=b.dataset.id;ciz()},
   duzVazgec:function(){duz=null;ciz()},
-  duzKaydet:async function(b){var o={};D.urunler.forEach(function(u,i){o[u]=+$('d'+i).value||0});if(await yap('duzelt',{id:b.dataset.id,items:o})){duz=null;ciz()}},
+  duzKaydet:async function(b){var o={},hata='';D.urunler.forEach(function(u,i){var n=miktar($('d'+i).value||0);if(!(n<=999)||(!kg(u)&&n%1))hata=u;o[u]=n});if(hata)return msj(hata+' miktarını kontrol edin');if(await yap('duzelt',{id:b.dataset.id,items:o})){duz=null;ciz()}},
   form:function(b){form=b.dataset.v;fid=Date.now()+'_'+Math.random().toString(36).slice(2);ciz()},
   formVazgec:function(){form=null;ciz()},
   formKaydet:async function(){
     var t=kurus($('ft').value);if(!(t>0))return msj('Tutarı rakamla yazın');
     if(form==='diger'&&!$('fa').value.trim())return msj('Açıklama yazın');
-    if(await yap('hareket',{id:fid,tur:form,tarih:$('fd').value,aciklama:$('fa').value,tutar:t,miktar:$('fm')?sayi($('fm').value):null})){form=null;ciz()}
+    if(await yap('hareket',{id:fid,tur:form,tarih:$('fd').value,aciklama:$('fa').value,tutar:t,miktar:$('fm')?miktar($('fm').value):null})){form=null;ciz()}
   },
   hareketSil:async function(b){if(confirm('Bu kayıt silinsin mi? Bakiyeden çıkar, listede üstü çizili kalır.')){await yap('hareketSil',{id:b.dataset.id},'Silindi');ciz()}},
   fiyatKaydet:async function(){
@@ -155,7 +160,7 @@ var A={
   }
 };
 document.addEventListener('click',function(ev){var b=ev.target.closest('[data-a]');if(b)A[b.dataset.a](b)});
-document.addEventListener('input',function(ev){if(/^f[mf]$/.test(ev.target.id)){var t=sayi($('fm').value)*kurus($('ff').value);if(t>0)$('ft').value=yaz(Math.round(t))}});
+document.addEventListener('input',function(ev){if(/^f[mf]$/.test(ev.target.id)){var t=miktar($('fm').value)*kurus($('ff').value);if(t>0)$('ft').value=yaz(Math.round(t))}});
 document.addEventListener('visibilitychange',function(){if(!document.hidden)yenile()});
 setInterval(function(){if(!document.hidden)yenile()},30000);
 yenile();
