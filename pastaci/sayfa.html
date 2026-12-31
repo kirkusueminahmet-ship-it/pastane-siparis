@@ -95,9 +95,9 @@ function siparisler(){
   return h;
 }
 function formCiz(){
-  var kuru=form==='kuru',od=form==='odeme',f=D.fiyatlar[D.kuru];
-  var h='<div class="kart"><h2 style="margin-top:0">'+(od?'Ödeme ekle':kuru?'Kuru pasta ekle':'Başka borç ekle')+'</h2>';
-  if(kuru)h+='<div class="iki"><div><label for="fm">Kaç kilo</label><input id="fm" inputmode="decimal"></div><div><label for="ff">Kilo fiyatı (TL)</label><input id="ff" inputmode="decimal" value="'+yaz(f)+'"></div></div>';
+  var kb=form==='kurabiye',kuru=kb||form==='kuru',od=form==='odeme',f=D.fiyatlar[kb?D.kurabiye:D.kuru];
+  var h='<div class="kart"><h2 style="margin-top:0">'+(od?'Ödeme ekle':kb?'Adet kurabiye ekle':kuru?'Kuru pasta ekle':'Başka borç ekle')+'</h2>';
+  if(kuru)h+='<div class="iki"><div><label for="fm">'+(kb?'Kaç adet':'Kaç kilo')+'</label><input id="fm" inputmode="decimal"></div><div><label for="ff">'+(kb?'Tane fiyatı':'Kilo fiyatı')+' (TL)</label><input id="ff" inputmode="decimal" value="'+yaz(f)+'"></div></div>';
   h+='<div class="iki"><div><label for="ft">'+(kuru?'Toplam tutar (TL)':'Tutar (TL)')+'</label><input id="ft" inputmode="decimal"></div><div><label for="fd">Tarih</label><input id="fd" type="date" value="'+D.bugun+'"></div></div>';
   h+='<label for="fa">Açıklama'+(form==='diger'?'':' (isteğe bağlı)')+'</label><input id="fa" maxlength="200" placeholder="'+(od?'Örn: nakit':kuru?'':'Örn: önceki borç')+'">';
   return h+'<div class="btns"><button class="ana" data-a="formKaydet">Kaydet</button><button data-a="formVazgec">Vazgeç</button></div></div>';
@@ -105,20 +105,20 @@ function formCiz(){
 function hesap(){
   var b=D.bakiye,h='<div class="kart"><div class="alt">'+(b<0?'Pastacıya fazla ödenen':'Pastacıya kalan borç')+'</div><div class="bakiye">'+tl(Math.abs(b))+'</div><div class="sat alt"><span>Alınan toplam '+tl(D.alinan)+'</span><span>Ödenen toplam '+tl(D.odenen)+'</span></div></div>';
   if(D.fiyatsiz)h+='<div class="uyari">Teslim edilen bazı ürünlerin fiyatı girilmemiş, borca eklenmedi. Fiyatlar bölümünden girince kendiliğinden eklenir.</div>';
-  h+=form?formCiz():'<div class="btns" style="margin:0 0 12px"><button class="ana" data-a="form" data-v="odeme">Ödeme ekle</button><button data-a="form" data-v="kuru">Kuru pasta ekle</button><button data-a="form" data-v="diger">Başka borç</button></div>';
+  h+=form?formCiz():'<div class="btns" style="margin:0 0 12px"><button class="ana" data-a="form" data-v="odeme">Ödeme ekle</button><button data-a="form" data-v="kuru">Kuru pasta ekle</button><button data-a="form" data-v="kurabiye">Adet kurabiye ekle</button><button data-a="form" data-v="diger">Başka borç</button></div>';
   var l=D.hareketler.map(function(x){return{d:x.tarih,o:x.olusma,x:x}}).concat(D.siparisler.filter(function(s){return s.durum==='teslim'}).map(function(s){return{d:s.teslim_tarihi,o:0,s:s}}));
   l.sort(function(p,q){return p.d<q.d?1:p.d>q.d?-1:q.o-p.o});
   h+='<h2>Hesap hareketleri</h2>';if(!l.length)h+='<div class="kart">Henüz hareket yok. Teslim edilen siparişler ve ödemeler burada sıralanır.</div>';
   l.forEach(function(p){
     if(p.s){var t=tutar(p.s);h+='<div class="kart"><div class="sat"><span>'+e(p.s.sube)+' teslimatı</span><b>'+(t.eksik&&!t.t?'fiyat bekliyor':tl(t.t))+'</b></div><div class="alt">'+gun(p.d)+' · '+sirali(p.s.kalemler).map(function(u){return p.s.kalemler[u].adet+' × '+e(u)}).join(', ')+'</div></div>';return}
-    var x=p.x,ad=x.tur==='odeme'?'Ödeme':x.tur==='kuru'?'Kuru pasta'+(x.miktar?' '+String(x.miktar).replace('.',',')+' kg':''):'Başka borç';
+    var x=p.x,ad=x.tur==='odeme'?'Ödeme':x.tur==='kurabiye'?'Adet kurabiye'+(x.miktar?' ('+String(x.miktar).replace('.',',')+' adet)':''):x.tur==='kuru'?'Kuru pasta'+(x.miktar?' '+String(x.miktar).replace('.',',')+' kg':''):'Başka borç';
     h+='<div class="kart'+(x.silen?' silik':'')+'"><div class="sat cz"><span>'+ad+'</span><b class="'+(x.tur==='odeme'?'eksi':'')+'">'+(x.tur==='odeme'?'−':'')+tl(x.tutar)+'</b></div><div class="sat"><span class="alt">'+gun(x.tarih)+' · '+e(x.giren)+' girdi'+(x.aciklama?' · '+e(x.aciklama):'')+(x.silen?' · '+e(x.silen)+' sildi':'')+'</span>'+(x.silen?'':'<button data-a="hareketSil" data-id="'+e(x.id)+'">Sil</button>')+'</div></div>';
   });
   return h;
 }
 function fiyatlar(){
   var h='<div class="kart"><p class="alt">Yeni fiyat, bundan sonra teslim edilenlere uygulanır. Eski teslimatların tutarı değişmez.</p>';
-  D.urunler.concat(D.kuru).forEach(function(u,i){h+='<div class="sat"><label for="p'+i+'" style="margin:0">'+e(u)+'</label><input id="p'+i+'" data-u="'+e(u)+'" inputmode="decimal" placeholder="TL" value="'+yaz(D.fiyatlar[u])+'"></div>'});
+  D.urunler.concat(D.kuru,D.kurabiye).forEach(function(u,i){h+='<div class="sat"><label for="p'+i+'" style="margin:0">'+e(u)+'</label><input id="p'+i+'" data-u="'+e(u)+'" inputmode="decimal" placeholder="TL" value="'+yaz(D.fiyatlar[u])+'"></div>'});
   return h+'<div class="btns"><button class="ana" data-a="fiyatKaydet">Fiyatları kaydet</button></div></div>';
 }
 function ciz(){
@@ -144,7 +144,7 @@ var A={
   formKaydet:async function(){
     var t=kurus($('ft').value);if(!(t>0))return msj('Tutarı rakamla yazın');
     if(form==='diger'&&!$('fa').value.trim())return msj('Açıklama yazın');
-    if(await yap('hareket',{id:fid,tur:form,tarih:$('fd').value,aciklama:$('fa').value,tutar:t,miktar:form==='kuru'?sayi($('fm').value):null})){form=null;ciz()}
+    if(await yap('hareket',{id:fid,tur:form,tarih:$('fd').value,aciklama:$('fa').value,tutar:t,miktar:$('fm')?sayi($('fm').value):null})){form=null;ciz()}
   },
   hareketSil:async function(b){if(confirm('Bu kayıt silinsin mi? Bakiyeden çıkar, listede üstü çizili kalır.')){await yap('hareketSil',{id:b.dataset.id},'Silindi');ciz()}},
   fiyatKaydet:async function(){
