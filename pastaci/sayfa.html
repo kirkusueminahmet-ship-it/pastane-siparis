@@ -66,28 +66,34 @@ async function yap(ad,v,ok){
 }
 async function yenile(){
   if(mesgul)return;
-  try{await cagir('durum');if(!duz&&!form&&!yaziyor())ciz()}catch(x){if(!D)$('ic').innerHTML='<div class="uyari">'+e(x.message)+'</div><button data-a="yenile">Tekrar dene</button>'}
+  try{await cagir('durum?kim='+encodeURIComponent(ben||''));if(!duz&&!form&&!yaziyor())ciz()}catch(x){if(!D)$('ic').innerHTML='<div class="uyari">'+e(x.message)+'</div><button data-a="yenile">Tekrar dene</button>'}
 }
 function yaziyor(){var a=document.activeElement;return a&&/INPUT|SELECT/.test(a.tagName)}
 function tutar(s){var t=0,eksik=false;Object.keys(s.kalemler).forEach(function(u){var k=s.kalemler[u],f=s.durum==='teslim'?k.fiyat:D.fiyatlar[u];if(f==null)eksik=true;else t+=Math.round(f*k.adet)});return{t:t,eksik:eksik}}
 function sirali(o){return D.urunler.filter(function(u){return o[u]})}
 function kart(s){
   var h='<div class="kart"><div class="sat"><b>'+e(s.sube)+'</b><span class="alt">'+(s.durum==='teslim'?'Teslim: '+gun(s.teslim_tarihi)+' ('+e(s.teslim_eden)+')':'Sipariş saati '+e(s.saat))+'</span></div>';
-  if(s.gec_degisiklik){var g=s.gec_degisiklik;h+='<div class="uyari">Şube bu siparişi teslimden sonra '+(sirali(g).length?'değiştirdi. Şubenin yeni hali: '+sirali(g).map(function(u){return say(u,g[u])}).join(', '):'sildi')+'. Hesap değişmedi; gerekiyorsa Düzelt\'e basın.<div class="btns"><button data-a="uyariKapat" data-id="'+e(s.id)+'">Tamam, böyle kalsın</button></div></div>'}
+  if(s.durum==='onay'||s.durum==='kendimiz')h+='<div class="alt">'+gunAd(s.tarih)+' için</div>';
+  if(s.gec_degisiklik&&s.durum==='bekliyor'){var y=s.gec_degisiklik,l=sirali(y);h+='<div class="uyari">Şube bu siparişi siz onayladıktan sonra '+(l.length?'değiştirdi. Yeni hali: '+l.map(function(u){return say(u,y[u])}).join(', ')+(y._tarih!==s.tarih?', '+gun(y._tarih)+' için':''):'sildi')+'. Üretici hâlâ eski halini görüyor.<div class="btns"><button class="ana" data-a="degisiklikUygula" data-id="'+e(s.id)+'">'+(l.length?'Yeni halini onayla':'Siparişi iptal et')+'</button><button data-a="uyariKapat" data-id="'+e(s.id)+'">Eski hali kalsın</button></div></div>'}
+  else if(s.gec_degisiklik){var g=s.gec_degisiklik;h+='<div class="uyari">Şube bu siparişi teslimden sonra '+(sirali(g).length?'değiştirdi. Şubenin yeni hali: '+sirali(g).map(function(u){return say(u,g[u])}).join(', '):'sildi')+'. Hesap değişmedi; gerekiyorsa Düzelt\'e basın.<div class="btns"><button data-a="uyariKapat" data-id="'+e(s.id)+'">Tamam, böyle kalsın</button></div></div>'}
   if(duz===s.id){
     D.urunler.forEach(function(u,i){h+='<div class="sat"><label for="d'+i+'" style="margin:0">'+e(u)+(kg(u)?' (kg)':'')+'</label><input id="d'+i+'" inputmode="'+(kg(u)?'decimal':'numeric')+'" value="'+(s.kalemler[u]?mk(s.kalemler[u].adet):'')+'" placeholder="0"></div>'});
     return h+'<div class="btns"><button class="ana" data-a="duzKaydet" data-id="'+e(s.id)+'">Kaydet</button><button data-a="duzVazgec">Vazgeç</button></div></div>';
   }
   sirali(s.kalemler).forEach(function(u){h+='<div class="sat"><span>'+e(u)+'</span><b>'+mk(s.kalemler[u].adet)+(kg(u)?' kg':' adet')+'</b></div>'});
   var t=tutar(s);h+='<div class="sat alt"><span>Tutar</span><span class="para">'+(t.t?tl(t.t):'')+(t.eksik?(t.t?' + ':'')+'fiyatı girilmemiş ürün':'')+'</span></div><div class="btns">';
-  h+=s.durum==='teslim'?'<button data-a="geri" data-id="'+e(s.id)+'">Teslimi geri al</button>':'<button class="ana" data-a="teslim" data-id="'+e(s.id)+'">Teslim edildi</button>';
-  h+='<button data-a="duzelt" data-id="'+e(s.id)+'">Düzelt</button>'+(s.durum==='teslim'?'':'<button data-a="siparisSil" data-id="'+e(s.id)+'">Sil</button>');
+  if(s.durum==='onay'||s.durum==='kendimiz')h+='<button class="ana" data-a="onayla" data-id="'+e(s.id)+'">Üreticiye gönder</button><button data-a="kendimiz" data-id="'+e(s.id)+'">Kendimiz yapacağız</button>';
+  else if(s.durum==='kendimiz')return h+'<button data-a="onayGeri" data-id="'+e(s.id)+'">Geri al</button></div></div>';
+  else h+=s.durum==='teslim'?'<button data-a="geri" data-id="'+e(s.id)+'">Teslimi geri al</button>':'<button class="ana" data-a="teslim" data-id="'+e(s.id)+'">Teslim edildi</button>';
+  h+='<button data-a="duzelt" data-id="'+e(s.id)+'">Düzelt</button>'+(s.durum==='bekliyor'&&ben==='Satıcı'&&!s.gec_degisiklik?'<button data-a="onayGeri" data-id="'+e(s.id)+'">Onayı geri al</button>':'')+(s.durum==='teslim'?'':'<button data-a="siparisSil" data-id="'+e(s.id)+'">Sil</button>');
   return h+'</div></div>';
 }
 function siparisler(){
   var b=D.siparisler.filter(function(s){return s.durum==='bekliyor'}),t=D.siparisler.filter(function(s){return s.durum==='teslim'}).sort(function(x,y){return y.teslim_tarihi<x.teslim_tarihi?-1:y.teslim_tarihi>x.teslim_tarihi?1:0}),h='',g={};
   b.forEach(function(s){(g[s.tarih]=g[s.tarih]||[]).push(s)});
-  if(!b.length)h+='<div class="kart">Bekleyen sipariş yok. Şubeler sipariş girince burada görünür.</div>';
+  var on=D.siparisler.filter(function(s){return s.durum==='onay'}),kn=D.siparisler.filter(function(s){return s.durum==='kendimiz'});
+  if(on.length)h+='<h2>Onayınızı bekleyenler</h2><p class="alt" style="margin-bottom:8px">Üretici bunları henüz görmüyor. Bir kısmını siz yapacaksanız önce Düzelt ile o ürünü çıkarın.</p>'+on.map(kart).join('');
+  if(!b.length)h+='<div class="kart">'+(ben==='Satıcı'?'Üreticide bekleyen sipariş yok.'+(on.length?'':' Şubeler sipariş girince burada onayınıza düşer.'):'Bekleyen sipariş yok. Satıcı onaylayınca burada görünür.')+'</div>';
   Object.keys(g).sort().forEach(function(d){
     var top={};g[d].forEach(function(s){Object.keys(s.kalemler).forEach(function(u){top[u]=(top[u]||0)+s.kalemler[u].adet})});
     h+='<h2>'+gunAd(d)+'</h2>';
@@ -96,6 +102,7 @@ function siparisler(){
   });
   var uy=t.filter(function(s){return s.gec_degisiklik}),dg=t.filter(function(s){return!s.gec_degisiklik}).slice(0,20);
   if(uy.length)h='<h2>Bakmanız gerekenler</h2>'+uy.map(kart).join('')+h;
+  if(kn.length)h+='<h2>Kendimiz yapıyoruz</h2>'+kn.map(kart).join('');
   if(dg.length)h+='<h2>Son teslim edilenler</h2>'+dg.map(kart).join('');
   return h;
 }
@@ -130,13 +137,19 @@ function ciz(){
   if(!D)return;
   $('kimBtn').textContent=ben||'Kimsiniz?';
   document.querySelectorAll('nav button').forEach(function(b){b.className=b.dataset.v===sekme?'ana':''});
+  var bek=D.siparisler.filter(function(s){return s.durum==='onay'||(s.durum==='bekliyor'&&s.gec_degisiklik)}).length;document.querySelector('nav [data-v=siparis]').textContent='Siparişler'+(bek?' ('+bek+')':'');document.title=(bek?'('+bek+') ':'')+'Pasta Siparişi ve Hesap';
   $('ic').innerHTML=!ben?'<div class="kart"><h2 style="margin-top:0">Kim kullanıyor?</h2><p>Ödemeyi kimin girdiği belli olsun diye bir kez seçin.</p><div class="btns"><button class="ana" data-a="kim" data-v="Satıcı">Satıcı</button><button class="ana" data-a="kim" data-v="Üretici">Üretici</button></div></div>':sekme==='siparis'?siparisler():sekme==='hesap'?hesap():fiyatlar();
 }
+async function karar(ad,b,ok){var id=b.dataset.id,s=D.siparisler.find(function(x){return x.id===id});if(await yap(ad,{id:id,surum:s&&s.surum},ok))ciz();else yenile()}
 var A={
   yenile:yenile,
   sekme:function(b){sekme=b.dataset.v;duz=form=null;ciz();scrollTo(0,0);yenile()},
-  kim:function(b){ben=b.dataset.v;try{localStorage.setItem('ortak_kim',ben)}catch(x){}ciz()},
+  kim:function(b){ben=b.dataset.v;try{localStorage.setItem('ortak_kim',ben)}catch(x){}D=null;$('ic').innerHTML='<p>Yükleniyor…</p>';yenile()},
   kimDegis:function(){ben=null;duz=form=null;ciz()},
+  onayla:function(b){return karar('onayla',b,'Üreticiye gönderildi')},
+  kendimiz:function(b){return karar('kendimiz',b,'Üreticiye gitmeyecek')},
+  onayGeri:function(b){return karar('onayGeri',b,'Geri alındı')},
+  degisiklikUygula:function(b){return karar('degisiklikUygula',b,'Onaylandı')},
   teslim:async function(b){await yap('teslim',{id:b.dataset.id},'Teslim edildi, borca eklendi');ciz()},
   geri:async function(b){if(confirm('Teslim geri alınsın mı? Tutarı borçtan düşer.')){await yap('geri',{id:b.dataset.id},'Geri alındı');ciz()}},
   siparisSil:async function(b){if(confirm('Bu sipariş listeden silinsin mi?')){await yap('siparisSil',{id:b.dataset.id},'Silindi');ciz()}},
