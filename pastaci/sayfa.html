@@ -82,7 +82,7 @@ function kart(s){
   }
   sirali(s.kalemler).forEach(function(u){h+='<div class="sat"><span>'+e(u)+'</span><b>'+mk(s.kalemler[u].adet)+(kg(u)?' kg':' adet')+'</b></div>'});
   var t=tutar(s);h+='<div class="sat alt"><span>Tutar</span><span class="para">'+(t.t?tl(t.t):'')+(t.eksik?(t.t?' + ':'')+'fiyatı girilmemiş ürün':'')+'</span></div><div class="btns">';
-  if(s.durum==='onay'||s.durum==='kendimiz')h+='<button class="ana" data-a="onayla" data-id="'+e(s.id)+'">Üreticiye gönder</button><button data-a="kendimiz" data-id="'+e(s.id)+'">Kendimiz yapacağız</button>';
+  if(s.durum==='onay')h+='<button class="ana" data-a="onayla" data-id="'+e(s.id)+'">Üreticiye gönder</button><button data-a="kendimiz" data-id="'+e(s.id)+'">Kendimiz yapacağız</button>';
   else if(s.durum==='kendimiz')return h+'<button data-a="onayGeri" data-id="'+e(s.id)+'">Geri al</button></div></div>';
   else h+=s.durum==='teslim'?'<button data-a="geri" data-id="'+e(s.id)+'">Teslimi geri al</button>':'<button class="ana" data-a="teslim" data-id="'+e(s.id)+'">Teslim edildi</button>';
   h+='<button data-a="duzelt" data-id="'+e(s.id)+'">Düzelt</button>'+(s.durum==='bekliyor'&&ben==='Satıcı'&&!s.gec_degisiklik?'<button data-a="onayGeri" data-id="'+e(s.id)+'">Onayı geri al</button>':'')+(s.durum==='teslim'?'':'<button data-a="siparisSil" data-id="'+e(s.id)+'">Sil</button>');
