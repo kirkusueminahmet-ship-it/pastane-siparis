@@ -9,7 +9,7 @@ const URUNLER = [
   "Ekler Büyük", "Ekler Küçük", "Tulumba", "Antepli Tulumba"
 ];
 const KILOLU = ["Tulumba", "Antepli Tulumba"]; // kiloyla alınır, küsuratlı olabilir
-const KURU = "Kuru Pasta (kg)", KURABIYE = "Adet Kurabiye"; // elle girilenler
+const KURU = "Kuru Pasta (kg)", KALBURA = "Kalburabastı (kg)"; // elle girilenler
 const SUBELER = ["Koçarlı", "İncirliova"];
 const KAYNAK = "https://kirkusueminahmet-ship-it.github.io";
 
@@ -137,7 +137,7 @@ async function durum(env, satici) {
   const a = t1.results[0], b = t2.results[0];
   return {
     acik: satici ? acikAnahtar(env) : undefined,
-    bugun: bugun(), urunler: URUNLER, kuru: KURU, kurabiye: KURABIYE, kilolu: KILOLU,
+    bugun: bugun(), urunler: URUNLER, kuru: KURU, kalbura: KALBURA, kilolu: KILOLU,
     fiyatlar: Object.fromEntries(f.results.map(x => [x.urun, x.kurus])),
     siparisler: s.results.map(x => ({ ...x, ts: undefined, surum: x.ts, gec_degisiklik: x.gec_degisiklik && (satici || x.durum === "teslim") ? JSON.parse(x.gec_degisiklik) : null, kalemler: by[x.id] || {} })),
     hareketler: h.results,
@@ -203,7 +203,7 @@ const islemler = {
   async uyariKapat(db, d) { await db.prepare("UPDATE siparis SET gec_degisiklik=NULL WHERE id=?").bind(d.id).run(); },
   async siparisSil(db, d) { await db.prepare("UPDATE siparis SET durum='iptal' WHERE id=? AND durum IN ('onay','bekliyor','kendimiz')").bind(d.id).run(); },
   async fiyat(db, d) {
-    if (![...URUNLER, KURU, KURABIYE].includes(d.urun)) throw new Hata("Ürün bulunamadı");
+    if (![...URUNLER, KURU, KALBURA].includes(d.urun)) throw new Hata("Ürün bulunamadı");
     if (!Number.isInteger(d.kurus) || d.kurus <= 0 || d.kurus > 1e8) throw new Hata("Geçersiz fiyat");
     await db.batch([
       db.prepare("INSERT INTO fiyat VALUES (?,?) ON CONFLICT(urun) DO UPDATE SET kurus=excluded.kurus").bind(d.urun, d.kurus),
@@ -212,7 +212,7 @@ const islemler = {
     ]);
   },
   async hareket(db, d) {
-    if (!["odeme", "kuru", "kurabiye", "diger"].includes(d.tur) || !tarihMi(d.tarih)) throw new Hata("Geçersiz kayıt");
+    if (!["odeme", "kuru", "kalbura", "diger"].includes(d.tur) || !tarihMi(d.tarih)) throw new Hata("Geçersiz kayıt");
     if (!Number.isInteger(d.tutar) || d.tutar <= 0 || d.tutar > 1e10) throw new Hata("Tutar yazın");
     const id = metin(d.id, 60); if (!id) throw new Hata("Geçersiz kayıt");
     const m = Number(d.miktar);
