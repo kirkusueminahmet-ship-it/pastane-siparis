@@ -13,6 +13,8 @@ const KURU = "Kuru Pasta (kg)", KURABIYE = "Adet Kurabiye"; // elle girilenler
 const SUBELER = ["Koçarlı", "İncirliova"];
 const KAYNAK = "https://kirkusueminahmet-ship-it.github.io";
 
+const PUSH = /^https:\/\/([\w-]+\.)*(fcm\.googleapis\.com|push\.services\.mozilla\.com|push\.apple\.com|notify\.windows\.com)\//;
+
 const json = (v, status = 200, h = {}) => new Response(JSON.stringify(v), {
   status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", ...h }
 });
@@ -32,12 +34,61 @@ function kalemler(items) {
 }
 const ayni = (a, b) => URUNLER.every(u => (a[u] || 0) === (b[u] || 0));
 
+const b64 = b => btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+const bayt = s => new TextEncoder().encode(s);
+
+// Satıcı şifresi SIFRE adlı gizli ayarda durur. Doğru girilince telefona bu jeton verilir; şifre değişirse geçersiz olur.
+async function jeton(env) {
+  const k = await crypto.subtle.importKey("raw", bayt(env.SIFRE), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  return b64(await crypto.subtle.sign("HMAC", k, bayt("satici:" + env.ANAHTAR)));
+}
+async function giris(env, d) {
+  const sinir = Date.now() - 9e5;
+  const r = await env.DB.prepare("SELECT COUNT(*) n FROM yanlis_giris WHERE zaman>?").bind(sinir).first();
+  if (r.n >= 10) throw new Hata("Çok fazla yanlış deneme oldu. 15 dakika sonra tekrar deneyin.");
+  if (!env.SIFRE || metin(d.sifre, 100) !== env.SIFRE) {
+    await env.DB.batch([
+      env.DB.prepare("DELETE FROM yanlis_giris WHERE zaman<=?").bind(sinir),
+      env.DB.prepare("INSERT INTO yanlis_giris VALUES (?)").bind(Date.now())
+    ]);
+    throw new Hata("Şifre yanlış");
+  }
+  return { jeton: await jeton(env) };
+}
+
+// Bildirimler yalnızca satıcı şifresiyle girip izin veren cihazlara gider. İçerik taşımaz, metni telefondaki sw.js yazar.
+const acikAnahtar = env => {
+  const j = JSON.parse(env.VAPID), c = s => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/")), x => x.charCodeAt(0));
+  return b64(new Uint8Array([4, ...c(j.x), ...c(j.y)]));
+};
+async function bildir(env, tek) {
+  const l = tek ? [{ adres: tek }] : (await env.DB.prepare("SELECT adres FROM abone").all()).results;
+  if (!l.length) return;
+  const k = await crypto.subtle.importKey("jwk", JSON.parse(env.VAPID), { name: "ECDSA", namedCurve: "P-256" }, false, ["sign"]);
+  const sonuc = await Promise.all(l.map(async ({ adres }) => {
+    try {
+      const g = b64(bayt(JSON.stringify({ typ: "JWT", alg: "ES256" }))) + "." +
+        b64(bayt(JSON.stringify({ aud: new URL(adres).origin, exp: Math.floor(Date.now() / 1000) + 43200, sub: KAYNAK })));
+      const imza = b64(await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, k, bayt(g)));
+      const r = await fetch(adres, { method: "POST", headers: { TTL: "86400", Urgency: "high", Authorization: `vapid t=${g}.${imza}, k=${acikAnahtar(env)}` } });
+      if (r.status === 404 || r.status === 410) await env.DB.prepare("DELETE FROM abone WHERE adres=?").bind(adres).run();
+      else if (!r.ok) console.error("bildirim", r.status, (await r.text()).slice(0, 200));
+      return r.ok;
+    } catch (e) { console.error("bildirim", String(e)); }
+  }));
+  return sonuc.every(Boolean);
+}
+const SW = `self.addEventListener("push",function(e){e.waitUntil(self.registration.showNotification("Pasta siparişi",{body:"Yeni sipariş var ya da bir sipariş değişti. Bakmak için dokunun.",tag:"onay",renotify:true,icon:"KOK/ikon.svg"}))});
+self.addEventListener("notificationclick",function(e){e.notification.close();e.waitUntil(clients.matchAll({type:"window",includeUncontrolled:true}).then(function(l){for(var i=0;i<l.length;i++)if(new URL(l[i].url).pathname.indexOf("KOK")===0)return l[i].focus();return clients.openWindow("KOK")}))});`;
+const IKON = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><rect width="100" height="100" fill="#5D4037"/><text x="50" y="68" font-size="52" text-anchor="middle">🎂</text></svg>`;
+
 async function govde(req) {
   const t = await req.text();
   if (t.length > 20000) throw new Hata("Çok büyük istek");
   try { return JSON.parse(t) || {}; } catch { throw new Hata("Geçersiz istek"); }
 }
 
+// Satıcının bakması gereken bir şey olduysa true döner.
 // Şube sayfasından gelen sipariş. Aynı id tekrar gelirse günceller, eski tarihli kopyayı yok sayar.
 async function siparisAl(db, d) {
   const id = metin(d.orderId, 60), ts = Number(d.ts);
@@ -52,9 +103,10 @@ async function siparisAl(db, d) {
     // Üreticiye gitmiş veya teslim edilmiş sipariş kendiliğinden değişmez; değişiklik satıcıya sorulur.
     const r = await db.prepare("SELECT urun, adet FROM kalem WHERE siparis_id=?").bind(id).all();
     const simdi = Object.fromEntries(r.results.map(k => [k.urun, k.adet]));
+    const fark = !ayni(simdi, yeni) || (eski.durum !== "teslim" && eski.tarih !== tarih);
     await db.prepare("UPDATE siparis SET ts=?, gec_degisiklik=? WHERE id=?")
-      .bind(ts, ayni(simdi, yeni) && (eski.durum === "teslim" || eski.tarih === tarih) ? null : JSON.stringify({ ...yeni, _tarih: tarih }), id).run();
-    return;
+      .bind(ts, fark ? JSON.stringify({ ...yeni, _tarih: tarih }) : null, id).run();
+    return fark;
   }
   // Boş (silinmiş) sipariş "iptal" olarak kalır ki geç gelen eski kopya onu geri getirmesin.
   const durum = Object.keys(yeni).length ? "onay" : "iptal";
@@ -65,11 +117,12 @@ async function siparisAl(db, d) {
     db.prepare("DELETE FROM kalem WHERE siparis_id=?").bind(id),
     ...Object.entries(yeni).map(([u, n]) => db.prepare("INSERT INTO kalem (siparis_id,urun,adet) VALUES (?,?,?)").bind(id, u, n))
   ]);
+  return durum === "onay" && eski?.durum !== "onay";
 }
 
 // onay: satıcının kararını bekliyor, bekliyor: üreticiye gitti, kendimiz: üreticiye gitmeyecek
-async function durum(db, kisi) {
-  const satici = kisi === "Satıcı";
+async function durum(env, satici) {
+  const db = env.DB;
   const sec = "s.durum='bekliyor'" + (satici ? " OR s.durum='onay' OR (s.durum='kendimiz' AND s.tarih>=date('now','-3 day'))" : "");
   const [s, k, f, h, t1, t2] = await db.batch([
     db.prepare("SELECT * FROM siparis s WHERE " + sec + " OR (s.durum='teslim' AND s.id IN (SELECT id FROM siparis WHERE durum='teslim' ORDER BY teslim_tarihi DESC, ts DESC LIMIT 200)) ORDER BY tarih, sube, ts"),
@@ -83,6 +136,7 @@ async function durum(db, kisi) {
   for (const x of k.results) (by[x.siparis_id] ||= {})[x.urun] = { adet: x.adet, fiyat: x.fiyat };
   const a = t1.results[0], b = t2.results[0];
   return {
+    acik: satici ? acikAnahtar(env) : undefined,
     bugun: bugun(), urunler: URUNLER, kuru: KURU, kurabiye: KURABIYE, kilolu: KILOLU,
     fiyatlar: Object.fromEntries(f.results.map(x => [x.urun, x.kurus])),
     siparisler: s.results.map(x => ({ ...x, ts: undefined, surum: x.ts, gec_degisiklik: x.gec_degisiklik && (satici || x.durum === "teslim") ? JSON.parse(x.gec_degisiklik) : null, kalemler: by[x.id] || {} })),
@@ -99,6 +153,15 @@ async function karar(db, d, eski, yeni) {
 }
 
 const islemler = {
+  // Açılınca hemen bir deneme bildirimi gider.
+  async abone(db, d, env) {
+    if (d.kim !== "Satıcı") throw new Hata("Bunu yalnızca satıcı yapabilir");
+    const a = String(d.adres || "");
+    if (a.length > 1000 || !PUSH.test(a)) throw new Hata("Bu tarayıcıda bildirim açılamadı");
+    await db.prepare("INSERT OR IGNORE INTO abone VALUES (?,?)").bind(a, Date.now()).run();
+    if (!d.sessiz && !await bildir(env, a)) throw new Hata("Bildirim gönderilemedi, tekrar deneyin");
+  },
+  async aboneSil(db, d) { await db.prepare("DELETE FROM abone WHERE adres=?").bind(String(d.adres || "")).run(); },
   async onayla(db, d) { await karar(db, d, ["onay", "kendimiz"], "bekliyor"); },
   async kendimiz(db, d) { await karar(db, d, ["onay"], "kendimiz"); },
   async onayGeri(db, d) { await karar(db, d, ["bekliyor", "kendimiz"], "onay"); },
@@ -161,7 +224,7 @@ const islemler = {
 };
 
 export default {
-  async fetch(req, env) {
+  async fetch(req, env, ctx) {
     const yol = new URL(req.url).pathname;
     const cors = { "access-control-allow-origin": KAYNAK, "access-control-allow-headers": "content-type", "access-control-max-age": "86400" };
     const disari = yol === "/siparis";
@@ -170,7 +233,7 @@ export default {
       if (disari) {
         if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: cors });
         if (req.method !== "POST") return json({ hata: "Yok" }, 404);
-        await siparisAl(env.DB, await govde(req));
+        if (await siparisAl(env.DB, await govde(req))) ctx.waitUntil(bildir(env));
         return json({ ok: true }, 200, cors);
       }
       const kok = "/" + env.ANAHTAR;
@@ -179,12 +242,19 @@ export default {
         headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "referrer-policy": "no-referrer", "x-robots-tag": "noindex", "x-frame-options": "DENY" }
       });
       const ad = yol.slice(kok.length + 1);
-      if (ad === "durum") return json(await durum(env.DB, new URL(req.url).searchParams.get("kim")));
+      const dosya = { "sw.js": ["text/javascript", SW.replaceAll("KOK", kok)], "ikon.svg": ["image/svg+xml", IKON], "manifest.json": ["application/manifest+json", JSON.stringify({ name: "Pasta Siparişi", short_name: "Pasta", start_url: kok, scope: kok, display: "standalone", background_color: "#FFF8EE", theme_color: "#5D4037", icons: [{ src: kok + "/ikon.svg", sizes: "any", type: "image/svg+xml" }] })] }[ad];
+      if (dosya) return new Response(dosya[1], { headers: { "content-type": dosya[0] + "; charset=utf-8", "cache-control": "no-cache", "service-worker-allowed": kok } });
+      const gelen = req.headers.get("x-satici"), satici = !!gelen && gelen === await jeton(env);
+      if (gelen && !satici) return json({ hata: "Satıcı girişi gerekiyor", cikis: true }, 401);
+      if (ad === "durum") return json(await durum(env, satici));
+      if (ad === "giris" && req.method === "POST") return json(await giris(env, await govde(req)));
       if (req.method !== "POST" || !Object.hasOwn(islemler, ad)) return json({ hata: "Yok" }, 404);
       const d = await govde(req);
       if (d.id !== undefined && typeof d.id !== "string") throw new Hata("Geçersiz istek");
-      await islemler[ad](env.DB, d);
-      return json(await durum(env.DB, kim(d.kim)));
+      if (!satici && kim(d.kim) === "Satıcı") return json({ hata: "Satıcı girişi için sayfayı yenileyip şifreyi yazın", cikis: true }, 401);
+      d.kim = satici ? "Satıcı" : kim(d.kim);
+      await islemler[ad](env.DB, d, env);
+      return json(await durum(env, satici));
     } catch (e) {
       const bizden = e instanceof Hata;
       if (!bizden) console.error(e);

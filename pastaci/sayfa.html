@@ -2,6 +2,7 @@
 <html lang="tr"><head><meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#5D4037"><meta name="robots" content="noindex">
+<link rel="manifest" id="mf"><link rel="apple-touch-icon" id="ai">
 <title>Pasta Siparişi ve Hesap</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🎂</text></svg>">
 <style>
@@ -36,9 +37,12 @@ nav div{max-width:640px;margin:auto;display:flex;gap:8px}nav button{flex:1;paddi
 <main id="ic"><p>Yükleniyor…</p></main>
 <nav><div><button data-a="sekme" data-v="siparis">Siparişler</button><button data-a="sekme" data-v="hesap">Hesap</button><button data-a="sekme" data-v="fiyat">Fiyatlar</button></div></nav>
 <script>
+var $=function(i){return document.getElementById(i)};
 var K=location.pathname.replace(/\/+$/,''),D=null,sekme='siparis',duz=null,form=null,fid='',mesgul=false,sayac=0;
 var ben=null;try{ben=localStorage.getItem('ortak_kim');ben={Ahmet:'Satıcı','Pastacı':'Üretici'}[ben]||ben}catch(e){}
-var $=function(i){return document.getElementById(i)};
+var jet=null,sifreSor=false,abone=null,sw=null;try{jet=localStorage.getItem('ortak_jeton')}catch(e){}
+if(ben==='Satıcı'&&!jet)ben=null;
+$('mf').href=K+'/manifest.json';$('ai').href=K+'/ikon.svg';
 function e(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return'&#'+c.charCodeAt(0)+';'})}
 function tl(k){return(k/100).toLocaleString('tr-TR',{minimumFractionDigits:k%100?2:0,maximumFractionDigits:2})+' TL'}
 // "1.250,50", "1250,5" ve "12.5" yazımlarını kuruşa çevirir
@@ -55,10 +59,52 @@ function gunAd(t){var f=Math.round((Date.parse(t)-Date.parse(D.bugun))/864e5);re
 function msj(t,iyi){var m=$('msj');m.textContent=t;m.className=iyi?'iyi':'';m.hidden=false;clearTimeout(msj.t);msj.t=setTimeout(function(){m.hidden=true},iyi?2000:5000)}
 async function cagir(ad,v){
   var no=++sayac,r,j;
-  try{r=await fetch(K+'/'+ad,v?{method:'POST',body:JSON.stringify(Object.assign({kim:ben},v))}:{});j=await r.json()}
+  var hd=ben==='Satıcı'&&jet?{'x-satici':jet}:{};
+  try{r=await fetch(K+'/'+ad,v?{method:'POST',headers:hd,body:JSON.stringify(Object.assign({kim:ben},v))}:{headers:hd});j=await r.json()}
   catch(x){throw Error('Bağlantı yok. İnternetinizi kontrol edip tekrar deneyin.')}
+  if(j.cikis)cikis();
   if(!r.ok)throw Error(j.hata||'Olmadı, tekrar deneyin.');
+  if(ad==='giris')return j;
   if(no===sayac)D=j;
+}
+function sakla(k,v){try{v==null?localStorage.removeItem(k):localStorage.setItem(k,v)}catch(x){}}
+function cikis(){ben=jet=null;sakla('ortak_kim');sakla('ortak_jeton');duz=form=null;ciz()}
+// Bildirim: yalnızca satıcı olarak girilmiş cihazda açılır
+var destek='serviceWorker'in navigator&&'PushManager'in window&&'Notification'in window;
+async function aboneBak(){
+  if(!destek)return;
+  try{sw=await navigator.serviceWorker.register(K+'/sw.js',{scope:K});abone=await sw.pushManager.getSubscription()}catch(x){}
+  if(abone&&ben==='Üretici')await aboneBirak();
+  if(abone&&ben==='Satıcı')try{await cagir('abone',{adres:abone.endpoint,sessiz:true})}catch(x){}
+  cizUygunsa();
+}
+function anahtarBayt(s){s=atob(s.replace(/-/g,'+').replace(/_/g,'/'));var b=new Uint8Array(s.length);for(var i=0;i<s.length;i++)b[i]=s.charCodeAt(i);return b}
+async function aboneOl(){
+  if(await Notification.requestPermission()!=='granted'){msj('Bildirim izni verilmedi');return ciz()}
+  try{
+    if(!sw)sw=await navigator.serviceWorker.register(K+'/sw.js',{scope:K});
+    await navigator.serviceWorker.ready;
+    abone=await sw.pushManager.getSubscription()||await sw.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:anahtarBayt(D.acik)});
+  }catch(x){return msj('Bu tarayıcıda bildirim açılamadı')}
+  if(!await yap('abone',{adres:abone.endpoint},'Açıldı, deneme bildirimi gönderildi')){try{await abone.unsubscribe()}catch(x){}abone=null}
+  ciz();
+}
+async function aboneBirak(){
+  if(!abone)return;var a=abone;abone=null;
+  try{await a.unsubscribe()}catch(x){}
+  try{await cagir('aboneSil',{adres:a.endpoint})}catch(x){}
+}
+function bildirimKart(){
+  if(ben!=='Satıcı')return'';
+  if(abone&&Notification.permission==='granted')return'';
+  var ios=/iPhone|iPad|iPod/.test(navigator.userAgent),h='<div class="kart"><b>Sipariş gelince bildirim al</b><p class="alt">';
+  if(!destek)return h+(ios?'iPhone\'da önce Paylaş düğmesinden "Ana Ekrana Ekle"ye basın. Sonra siteyi ana ekrandaki simgeden açıp bildirimleri oradan açın.':'Bu tarayıcı bildirimi desteklemiyor. Siteyi Chrome ile açın.')+'</p></div>';
+  if(Notification.permission==='denied')return h+'Bildirim izni bu cihazda kapalı. Tarayıcı ayarlarından bu siteye bildirim izni verin.</p></div>';
+  return h+'Yalnızca bu cihaza gelir, üreticiye gitmez.</p><div class="btns"><button class="ana" data-a="bildirimAc">Bildirimleri aç</button></div></div>';
+}
+function kimKart(){
+  if(sifreSor)return'<form class="kart" id="gf"><h2 style="margin-top:0">Satıcı girişi</h2><label for="gs">Şifre</label><input id="gs" type="password" autocomplete="current-password"><div class="btns"><button class="ana">Giriş yap</button><button type="button" data-a="sifreVazgec">Geri</button></div></form>';
+  return'<div class="kart"><h2 style="margin-top:0">Kim kullanıyor?</h2><p>Satıcı şifreyle girer. Seçiminiz bu cihazda hatırlanır.</p><div class="btns"><button class="ana" data-a="kim" data-v="Satıcı">Satıcı</button><button class="ana" data-a="kim" data-v="Üretici">Üretici</button></div></div>';
 }
 async function yap(ad,v,ok){
   if(mesgul)return false;mesgul=true;
@@ -66,8 +112,9 @@ async function yap(ad,v,ok){
 }
 async function yenile(){
   if(mesgul)return;
-  try{await cagir('durum?kim='+encodeURIComponent(ben||''));if(!duz&&!form&&!yaziyor())ciz()}catch(x){if(!D)$('ic').innerHTML='<div class="uyari">'+e(x.message)+'</div><button data-a="yenile">Tekrar dene</button>'}
+  try{await cagir('durum');cizUygunsa()}catch(x){if(!D&&ben)$('ic').innerHTML='<div class="uyari">'+e(x.message)+'</div><button data-a="yenile">Tekrar dene</button>'}
 }
+function cizUygunsa(){if(!duz&&!form&&!sifreSor&&!yaziyor())ciz()}
 function yaziyor(){var a=document.activeElement;return a&&/INPUT|SELECT/.test(a.tagName)}
 function tutar(s){var t=0,eksik=false;Object.keys(s.kalemler).forEach(function(u){var k=s.kalemler[u],f=s.durum==='teslim'?k.fiyat:D.fiyatlar[u];if(f==null)eksik=true;else t+=Math.round(f*k.adet)});return{t:t,eksik:eksik}}
 function sirali(o){return D.urunler.filter(function(u){return o[u]})}
@@ -134,18 +181,23 @@ function fiyatlar(){
   return h+'<div class="btns"><button class="ana" data-a="fiyatKaydet">Fiyatları kaydet</button></div></div>';
 }
 function ciz(){
-  if(!D)return;
+  if(!D&&ben)return;
   $('kimBtn').textContent=ben||'Kimsiniz?';
   document.querySelectorAll('nav button').forEach(function(b){b.className=b.dataset.v===sekme?'ana':''});
-  var bek=D.siparisler.filter(function(s){return s.durum==='onay'||(s.durum==='bekliyor'&&s.gec_degisiklik)}).length;document.querySelector('nav [data-v=siparis]').textContent='Siparişler'+(bek?' ('+bek+')':'');document.title=(bek?'('+bek+') ':'')+'Pasta Siparişi ve Hesap';
-  $('ic').innerHTML=!ben?'<div class="kart"><h2 style="margin-top:0">Kim kullanıyor?</h2><p>Ödemeyi kimin girdiği belli olsun diye bir kez seçin.</p><div class="btns"><button class="ana" data-a="kim" data-v="Satıcı">Satıcı</button><button class="ana" data-a="kim" data-v="Üretici">Üretici</button></div></div>':sekme==='siparis'?siparisler():sekme==='hesap'?hesap():fiyatlar();
+  var bek=(ben?D.siparisler:[]).filter(function(s){return s.durum==='onay'||(s.durum==='bekliyor'&&s.gec_degisiklik)}).length;document.querySelector('nav [data-v=siparis]').textContent='Siparişler'+(bek?' ('+bek+')':'');document.title=(bek?'('+bek+') ':'')+'Pasta Siparişi ve Hesap';
+  $('ic').innerHTML=!ben?kimKart():sekme==='siparis'?bildirimKart()+siparisler()+(ben==='Satıcı'&&abone?'<div class="btns"><button data-a="bildirimDene">Deneme bildirimi gönder</button><button data-a="bildirimKapat">Bildirimleri kapat</button></div>':''):sekme==='hesap'?hesap():fiyatlar();
 }
+function gir(k,j){ben=k;jet=j||null;sifreSor=false;sakla('ortak_kim',ben);sakla('ortak_jeton',jet);D=null;$('ic').innerHTML='<p>Yükleniyor…</p>';return yenile()}
 async function karar(ad,b,ok){var id=b.dataset.id,s=D.siparisler.find(function(x){return x.id===id});if(await yap(ad,{id:id,surum:s&&s.surum},ok))ciz();else yenile()}
 var A={
   yenile:yenile,
   sekme:function(b){sekme=b.dataset.v;duz=form=null;ciz();scrollTo(0,0);yenile()},
-  kim:function(b){ben=b.dataset.v;try{localStorage.setItem('ortak_kim',ben)}catch(x){}D=null;$('ic').innerHTML='<p>Yükleniyor…</p>';yenile()},
-  kimDegis:function(){ben=null;duz=form=null;ciz()},
+  kim:function(b){if(b.dataset.v==='Satıcı'){sifreSor=true;ciz();return $('gs').focus()}gir('Üretici')},
+  sifreVazgec:function(){sifreSor=false;ciz()},
+  bildirimAc:aboneOl,
+  bildirimDene:function(){return yap('abone',{adres:abone.endpoint},'Gönderildi')},
+  bildirimKapat:async function(){await aboneBirak();ciz()},
+  kimDegis:async function(){await aboneBirak();cikis()},
   onayla:function(b){return karar('onayla',b,'Üreticiye gönderildi')},
   kendimiz:function(b){return karar('kendimiz',b,'Üreticiye gitmeyecek')},
   onayGeri:function(b){return karar('onayGeri',b,'Geri alındı')},
@@ -174,7 +226,8 @@ var A={
 };
 document.addEventListener('click',function(ev){var b=ev.target.closest('[data-a]');if(b)A[b.dataset.a](b)});
 document.addEventListener('input',function(ev){if(/^f[mf]$/.test(ev.target.id)){var t=miktar($('fm').value)*kurus($('ff').value);if(t>0)$('ft').value=yaz(Math.round(t))}});
+document.addEventListener('submit',async function(ev){ev.preventDefault();try{var r=await cagir('giris',{kim:null,sifre:$('gs').value});gir('Satıcı',r.jeton)}catch(x){msj(x.message)}});
 document.addEventListener('visibilitychange',function(){if(!document.hidden)yenile()});
 setInterval(function(){if(!document.hidden)yenile()},30000);
-yenile();
+ciz();yenile();aboneBak();
 </script></body></html>
